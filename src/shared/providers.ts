@@ -137,6 +137,21 @@ export interface Playback {
   attribution?: { label: string; url: string; license: string };
   isDemo: boolean;
   diagnostics?: ProviderDiagnostic[];
+  /** Some sources were still answering; request the episode again with `complete=1`. */
+  pendingSources?: boolean;
+}
+
+/** A magnet link for the viewer's own BitTorrent client. */
+export interface TorrentRelease {
+  magnet: string;
+  title: string;
+  providerName: string;
+  providerKey: string;
+  size?: string;
+  quality?: string;
+  seeders?: number;
+  leechers?: number;
+  language?: string;
 }
 
 export interface StreamingAvailability {

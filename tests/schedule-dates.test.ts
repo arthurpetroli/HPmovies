@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addScheduleDays, scheduleDateKey, scheduleDayStart, schedulePeriod, scheduleTime, scheduleWeek } from '../src/frontend/services/scheduleDates';
+import { addScheduleDays, relativeAiring, scheduleDateKey, scheduleDayStart, schedulePeriod, scheduleTime, scheduleWeek } from '../src/frontend/services/scheduleDates';
 
 describe('schedule dates in the selected IANA time zone', () => {
   it('uses the local Monday boundary even when the same instant is still Sunday in São Paulo', () => {
@@ -45,5 +45,17 @@ describe('schedule dates in the selected IANA time zone', () => {
     expect(scheduleTime(airing, 'Asia/Tokyo')).toBe('11:30');
     expect(schedulePeriod(airing, 'Asia/Tokyo')).toBe('morning');
     expect(schedulePeriod(Date.parse('2026-10-28T12:00:00Z') / 1000, 'UTC')).toBe('afternoon');
+  });
+});
+
+describe('today strip timing', () => {
+  it('says how long ago an episode aired or how long until it airs', () => {
+    const now = Date.parse('2026-12-22T15:00:00Z');
+    const at = (minutes: number) => now / 1000 + minutes * 60;
+    expect(relativeAiring(at(0), now)).toBe('No ar há 1 min');
+    expect(relativeAiring(at(-35), now)).toBe('No ar há 35 min');
+    expect(relativeAiring(at(-135), now)).toBe('No ar há 2 h 15 min');
+    expect(relativeAiring(at(-60 * 11 - 20), now)).toBe('No ar há 11 h');
+    expect(relativeAiring(at(103), now)).toBe('Estreia em 1 h 43 min');
   });
 });

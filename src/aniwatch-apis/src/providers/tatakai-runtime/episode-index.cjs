@@ -73,7 +73,8 @@ function createEpisodeIndexResolver({ fetcher = fetch, now = Date.now } = {}) {
     }
     let data;
     try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw invalid(); }
-    if (!data || data.id !== anilistId || data.currentPage !== pageNumber || !integer(data.totalPages, 50) || !integer(data.totalResults, 5000) || !Array.isArray(data.episodes) || data.episodes.length > 100 || data.totalPages < 1 || data.totalResults < data.episodes.length) throw invalid();
+    // The upstream stopped echoing `id`; a different one still means a wrong title.
+    if (!data || (data.id !== undefined && data.id !== anilistId) || data.currentPage !== pageNumber || !integer(data.totalPages, 50) || !integer(data.totalResults, 5000) || !Array.isArray(data.episodes) || data.episodes.length > 100 || data.totalPages < 1 || data.totalResults < data.episodes.length) throw invalid();
     if (expected && (data.totalPages !== expected.totalPages || data.totalResults !== expected.totalResults)) throw invalid('Source episode pagination changed');
     for (const row of data.episodes) if (!row || typeof row !== 'object' || typeof row.number !== 'number' || !Number.isFinite(row.number) || row.number <= 0 || row.number > 100000) throw invalid();
     return data;

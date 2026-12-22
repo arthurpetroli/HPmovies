@@ -8,7 +8,7 @@ import { ApiError } from '../config/apiError.js';
 import { integrationsConfig } from '../config/integrations.js';
 import type { TokoConfig } from '../config/integrations.js';
 import { normalizeTokoLanguage, permittedMediaUrl } from './toko.js';
-import { TokoHttpClient } from './toko-http.js';
+import { baseProvider, TokoHttpClient } from './toko-http.js';
 import type { TokoChapter } from './toko-http.js';
 import type { ContentImageGateway } from './content-image.js';
 
@@ -25,6 +25,8 @@ interface IssuedChapter {
   workId: string;
   key: string;
   provider: string;
+  /** Full upstream label (`provider@group`): previous/next never crosses translation groups. */
+  group: string;
   chapter: ContentChapter;
 }
 
@@ -69,7 +71,7 @@ export class TokoReadingProvider implements ReadingContentProvider {
 
   constructor(options: TokoReadingOptions = {}) {
     this.id = options.id ?? 'toko';
-    this.name = options.name ?? (this.id === 'tatakai' ? 'Tatakai local' : 'Toko HTTP');
+    this.name = options.name ?? (this.id === 'tatakai' ? 'Toko local' : 'Toko externo');
     this.config = options.config ?? options.client?.config ?? integrationsConfig.toko;
     this.client = options.client ?? new TokoHttpClient(this.config);
     this.imageGateway = options.imageGateway;
@@ -106,7 +108,7 @@ export class TokoReadingProvider implements ReadingContentProvider {
       const health = await this.client.health();
       if (!health.ok || !health.toko) return this.status('unavailable', health.ok && health.service === 'extension-api-host', `${this.name} está acessível, mas não possui uma extensão compatível de leitura carregada.`);
       return this.contentPermitted
-        ? this.status('available', true, 'Toko HTTP disponível para consultar as fontes de leitura configuradas.')
+        ? this.status('available', true, 'Toko disponível para consultar as fontes de leitura configuradas.')
         : this.status('unauthorized', true, 'Configure a autorização de conteúdo e os provedores de leitura do Toko.');
     } catch (error) {
       return this.status(failureState(error), false, error instanceof ApiError ? error.message : 'Não foi possível verificar o serviço Toko.');
@@ -120,7 +122,7 @@ export class TokoReadingProvider implements ReadingContentProvider {
   }
 
   private normalize(kind: ReadingKind, workId: string, provider: string, row: TokoChapter): IssuedChapter {
-    if (row.provider !== provider || !row.chapterKey.trim()) return invalidResponse();
+    if (baseProvider(row.provider) !== provider || !row.chapterKey.trim()) return invalidResponse();
     const number = plain(row.number) || undefined;
     const chapter: ContentChapter = {
       id: chapterId(this.id, kind, workId, provider, row.chapterKey), workId,
@@ -130,7 +132,17 @@ export class TokoReadingProvider implements ReadingContentProvider {
       credits: [...new Set([plain(row.scanlator), plain(row.translator)].filter(Boolean))],
       available: true,
     };
-    return { kind, workId, provider, key: row.chapterKey, chapter };
+    return { kind, workId, provider, group: row.provider, key: row.chapterKey, chapter };
+  }
+
+  /** Stream sources have no chapters: ask only providers of this kind when the host lists them. */
+  private async kindProviders(kind: ReadingKind): Promise<string[]> {
+    const allowed = [...new Set(this.config.allowedProviders)];
+    try {
+      const listed = await this.client.providers();
+      const matching = allowed.filter(name => listed.some(item => item.name === name && item.kind === kind));
+      return matching.length ? matching : allowed;
+    } catch { return allowed; }
   }
 
   private async listing(kind: ReadingKind, workId: string, query: ChapterQuery = {}): Promise<ChapterListing> {
@@ -145,7 +157,7 @@ export class TokoReadingProvider implements ReadingContentProvider {
     if (diagnostic.state !== 'available') return {
       result: { available: false, state: diagnostic.state, message: diagnostic.message, chapters: [], languages: [], diagnostics: [diagnostic] }, issued: [],
     };
-    const providers = query.provider ? [query.provider] : [...new Set(this.config.allowedProviders)];
+    const providers = query.provider ? [query.provider] : await this.kindProviders(kind);
     const results = await Promise.all(providers.map(async (provider) => {
       try {
         const response = await this.client.chapters(kind, anilistId, provider, query.titles);
@@ -216,7 +228,7 @@ export class TokoReadingProvider implements ReadingContentProvider {
       }
       throw new ApiError(404, 'CHAPTER_NOT_FOUND', 'O capítulo não foi encontrado nesta obra e nas fontes autorizadas.');
     }
-    const siblings = listing.issued.filter((row) => row.provider === target.provider && row.chapter.language === target.chapter.language);
+    const siblings = listing.issued.filter((row) => row.group === target.group && row.chapter.language === target.chapter.language);
     const position = siblings.findIndex((row) => row.chapter.id === id);
     return {
       target,
@@ -237,7 +249,7 @@ export class TokoReadingProvider implements ReadingContentProvider {
       if (page.requiresHeaders && (!page.headers || !this.imageGateway)) throw new ApiError(503, 'TOKO_REQUIRED_HEADERS_UNSUPPORTED', 'Esta fonte exige cabeçalhos de acesso e não oferece páginas com acesso direto compatível.');
     }
     const pages = sorted.map((page) => {
-      const url = permittedMediaUrl(page.imageUrl, this.config.allowedMediaHosts);
+      const url = permittedMediaUrl(page.imageUrl, this.config.allowedMediaHosts, [], this.config.trustProviderMedia);
       if (!url) throw new ApiError(503, 'TOKO_MEDIA_NOT_PERMITTED', 'Uma página usa um domínio ou formato de URL sem permissão de mídia configurada.');
       if (page.requiresHeaders) return this.imageGateway!.issue(this.config, target.provider, url, page.headers!);
       return url;

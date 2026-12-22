@@ -41,8 +41,11 @@ test('a barra inferior concentra os atalhos principais e a gaveta abre o restant
   const rail = page.getByRole('navigation', { name: 'Navegação lateral', exact: true });
   const viewport = page.viewportSize()!;
 
-  for (const name of ['Início', 'Explorar animes', 'Minha lista']) await expect(rail.getByRole('link', { name, exact: true })).toBeVisible();
-  await expect(rail.getByRole('button', { name: 'Buscar animes', exact: true })).toBeVisible();
+  for (const name of ['Explorar animes', 'Filmes e séries', 'Agenda de lançamentos', 'Minha lista']) await expect(rail.getByRole('link', { name, exact: true })).toBeVisible();
+  // Início e busca moram no topo: logo e campo sempre visíveis.
+  await expect(rail.getByRole('link', { name: 'Início', exact: true })).toHaveCount(0);
+  await expect(page.locator('.header-brand')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Buscar animes', exact: true })).toBeVisible();
   await expect(rail.getByRole('link', { name: 'Mangás', exact: true })).toBeHidden();
   await expect(rail.getByRole('link', { name: 'Light novels', exact: true })).toBeHidden();
   const bar = (await page.locator('.navigation-rail').boundingBox())!;
@@ -54,8 +57,9 @@ test('a barra inferior concentra os atalhos principais e a gaveta abre o restant
   const toggle = page.getByRole('button', { name: 'Expandir navegação', exact: true });
   await toggle.tap();
   await expect(page.locator('.navigation-rail')).toHaveClass(/is-expanded/);
-  for (const name of ['Mangás', 'Light novels', 'Agenda de lançamentos', 'Histórico', 'Fontes e disponibilidade', 'Configurações']) {
-    await expect(page.getByRole('link', { name, exact: true }).or(page.getByRole('button', { name, exact: true }))).toBeVisible();
+  for (const name of ['Mangás', 'Light novels', 'Agenda de lançamentos', 'Fontes e disponibilidade', 'Configurações']) {
+    const drawer = page.locator('.navigation-rail');
+    await expect(drawer.getByRole('link', { name, exact: true }).or(drawer.getByRole('button', { name, exact: true }))).toBeVisible();
   }
   await page.keyboard.press('Escape');
   await expect(page.locator('.navigation-rail')).not.toHaveClass(/is-expanded/);
@@ -69,7 +73,7 @@ test('a barra inferior concentra os atalhos principais e a gaveta abre o restant
 
   // Seguir um link da gaveta navega e recolhe o menu.
   await toggle.tap();
-  await page.getByRole('link', { name: 'Mangás', exact: true }).tap();
+  await page.locator('.navigation-rail').getByRole('link', { name: 'Mangás', exact: true }).tap();
   await expect(page).toHaveURL(/\/manga/);
   await expect(page.locator('.navigation-rail')).not.toHaveClass(/is-expanded/);
   expect(await noOverflow(page)).toBe(true);

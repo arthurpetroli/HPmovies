@@ -18,12 +18,12 @@ async function startOptionalSubtitleTranslator() {
     if (response.ok && health.status === 'OK') return inactive;
   } catch { /* A missing optional translator never prevents the source host from starting. */ }
   const root = process.env.HPMOVIES_TRANSLATOR_HOME || join(homedir(), '.cache/hpmovies/subtitle-translator');
-  const python = join(root, 'venv/bin/python');
+  const python = join(root, 'venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
   if (!existsSync(python) || !existsSync(join(root, 'models/translate-en_pb-1_9/model/model.bin'))) {
     console.log('[legendas] Tradução opcional sem modelo local. Instale com npm run setup:translator.');
     return inactive;
   }
-  const child = spawn(python, [join(__dirname, 'subtitle-translator.py')], { stdio: ['ignore', 'inherit', 'inherit'] });
+  const child = spawn(python, [join(__dirname, 'subtitle-translator.py')], { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, PYTHONUTF8: '1' } });
   child.on('error', () => console.error('[legendas] Não foi possível iniciar o tradutor local.'));
   child.on('exit', code => { if (code && code !== 0) console.error('[legendas] Tradutor local encerrado; o vídeo continua disponível.'); });
   return { stop: async () => {

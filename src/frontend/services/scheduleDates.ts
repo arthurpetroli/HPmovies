@@ -75,3 +75,12 @@ export function schedulePeriod(airingAt: number, timeZone = DEFAULT_SCHEDULE_TIM
   const hour = Number(clockFormatter(timeZone).formatToParts(new Date(airingAt * 1000)).find(part => part.type === 'hour')!.value);
   return hour >= 6 && hour < 12 ? 'morning' : hour >= 12 && hour < 18 ? 'afternoon' : 'night';
 }
+
+/** "No ar há 2 h" for what already aired, "Estreia em 35 min" for what is coming. */
+export function relativeAiring(airingAt: number, now: number): string {
+  const difference = airingAt * 1000 - now;
+  const minutes = Math.max(1, Math.round(Math.abs(difference) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  const span = minutes < 60 ? `${minutes} min` : hours < 6 && minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  return difference > 0 ? `Estreia em ${span}` : `No ar há ${span}`;
+}

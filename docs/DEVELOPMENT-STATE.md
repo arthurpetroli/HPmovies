@@ -1,4 +1,96 @@
-# Estado de desenvolvimento — 24/11/2026
+# Estado de desenvolvimento — 22/12/2026
+
+## Repaginada do frontend — 22/12/2026
+
+Menu sem itens repetidos, "Hoje no ar", Top 10, sorteio por clima, próximo
+episódio no "Continue de onde parou" e sinopses em português pelo Argos. Ver
+[FRONTEND-DESIGN.md](FRONTEND-DESIGN.md#repaginada-de-22122026).
+
+Verificação: lint e build passaram; 930 testes de unidade passaram e os mesmos 12
+falham por ambiente; navegador (Edge via `PLAYWRIGHT_CHROMIUM_EXECUTABLE`, o
+Chromium do Playwright não está instalado): 247 passaram, 6 ignorados e 7
+falharam. Essas 7 (`external-subtitles`, `intro-skip`, `subtitle-availability`)
+falham igual no último commit, antes de qualquer mudança desta sessão. Capturas
+em 1440, 390 e 320 px sem rolagem lateral; tradução conferida com o Argos real.
+
+Pendente: investigar essas 7 falhas; tradução de sinopses de filmes e séries.
+
+## Tradução local de volta, agora no Windows — 22/12/2026
+
+Após a formatação, a máquina não tinha mais os modelos (antes rodavam em WSL).
+Instalados: Python 3.12 (winget, só para o usuário), Argos EN→PT-BR 1.9 pelo
+`npm run setup:translator`, Ollama (instalado pelo usuário) e `qwen3.5:9b`.
+
+Mudanças: o instalador e o iniciador do tradutor funcionam no Windows; faixas sem
+rótulo confiável têm o idioma identificado pelo conteúdo (o MovieBox marcava 12
+idiomas como inglês, escondendo uma legenda em português); a origem sugerida para
+traduzir é o inglês. Ver [AUTOMATIC-SUBTITLES.md](AUTOMATIC-SUBTITLES.md).
+
+Verificação real (Legend of the Galactic Heroes, episódio 1, só com inglês):
+
+- Inglês pelo Argos: 361 falas em 6 s, tempos preservados. No player (Edge), o
+  botão gerou a faixa em poucos segundos e a fala apareceu no vídeo.
+- Precisão do Argos: boa em geral; frases cortadas entre duas falas podem sair
+  erradas. Juntá-las antes melhora a construção, não as expressões (não feito).
+- Francês pelo Ollama: 363 falas em 6,5 min, medidos junto com outros testes;
+  modelo 87% na GPU. O usuário decidiu não trocar o modelo: o foco é o inglês.
+
+Testes: 922 passaram e os mesmos 12 falham por ambiente. Lint e build passaram.
+
+Retomada: reiniciar `npm run dev` (deve aparecer
+`[legendas] Tradutor local EN→PT-BR`) e recarregar o episódio. Sem o Argos no ar,
+o inglês cai no Ollama e leva minutos.
+
+## Toko local, Stremio em animes e torrents — 22/12/2026
+
+Causas do "sem acesso" no Toko:
+
+- O serviço de índice de episódios parou de repetir o `id` na resposta e o
+  validador recusava o índice inteiro.
+- Os provedores trocam de CDN e os hosts novos não estavam nas listas.
+- O Stremio demorava cerca de 8 s e era descartado pela janela de 1,5 s, por
+  isso não aparecia nos animes.
+
+O que mudou:
+
+- A primeira resposta sai assim que há uma fonte; `?complete=1` entrega o
+  restante e o player junta as opções sem trocar a fonte atual.
+- `TATAKAI_TRUST_PROVIDER_MEDIA`/`TOKO_TRUST_PROVIDER_MEDIA` (desligado por
+  padrão). Ver [LOCAL-SOURCE-HOST.md](LOCAL-SOURCE-HOST.md).
+- Torrents por episódio (`/api/content/anime/:id/episodes/:episode/torrents`),
+  filtrados por temporada e episódio; o usuário abre ou copia o magnet.
+- 31 provedores do Toko 4.5.11 registrados (vídeo, torrent, mangá e novel).
+- Nomes na interface: "Toko local" (pacote instalado) e "Toko externo"
+  (adaptador para um servidor separado, desligado).
+- Capítulos de grupos diferentes navegam dentro do mesmo grupo. A lista em
+  Fontes mostra 60 por vez, com filtro. Espanhol aparece por extenso.
+
+Filtro de menores: no commit `3baaab6`, `adult-safety.ts` entrou com as listas
+de tags e gêneros bloqueados comentadas e vazias (o filtro por texto e por idade
+continuava). As listas foram restauradas e os testes do filtro voltaram a passar.
+Não desativar.
+
+Verificação real nesta data (configuração do `.env`, portas separadas):
+
+- Índices: Attack on Titan 25, Frieren 28, Demon Slayer 26, One Piece 1180.
+- Primeira resposta em cerca de 1,5 s; completa em 9 a 17 s, com `nebula`,
+  `anizone`, `moviebox` (quando tem o título) e FMHY. Player em 1080p com
+  legenda PT no Edge. Durações coerentes entre provedores, o que não prova que
+  cada vídeo é o episódio certo.
+- Mangá One Piece: 6.393 capítulos em inglês; a primeira listagem leva uns 35 s.
+  Páginas abriram em `demonicscans`, `leercapitulo`, `mangakatana` e `mangapill`.
+  Novel Overlord: 310 capítulos em `atsu-novel`; outros provedores de novel
+  responderam só em parte. Essas fontes não trazem português (inglês e espanhol).
+
+Testes: 908 passaram e 12 falham neste Windows por ambiente (symlink sem
+permissão, `python3` ausente, sinais e separadores de caminho). Lint e build
+passaram.
+
+Retomada: reiniciar `npm run dev` para o host de fontes e o `.env` novos
+valerem. Configuração em `.local/sources/sources.json`; a anterior está em
+`sources.4.5.11-minimo.json`. Sem commit, push ou deploy. Ficaram de fora:
+provedores franceses, MovieBox para filmes e os que só entregam páginas
+incorporadas ou mídia cifrada. `src/toko.kai` é uma cópia antiga sem uso.
 
 ## Sites de streaming adulto — 24/11/2026
 

@@ -11,7 +11,9 @@ import { VideoPlayer } from '../components/player/VideoPlayer';
 import type { VideoPlayerHandle, VideoSourceError } from '../components/player/VideoPlayer';
 import { WatchEpisodeList } from '../components/player/WatchEpisodeList';
 import { WatchArtwork } from '../components/player/WatchLoadingShell';
-import { orderedPlaybackSources, portugueseCaptionRank, subtitlesForSource } from '../components/player/playbackUtils';
+import { mergeLateSources, orderedPlaybackSources, portugueseCaptionRank, subtitlesForSource } from '../components/player/playbackUtils';
+import { EpisodeTorrents } from '../components/player/EpisodeTorrents';
+import { streamingService } from '../services/streaming';
 import { sourceQuery, sourceSuffix, sourceTitles } from '../services/content';
 import { AutomaticSubtitles } from '../components/player/AutomaticSubtitles';
 import { episodeEnding, episodeIntro } from '../services/intro';
@@ -20,6 +22,8 @@ import { cinemaService } from '../services/cinema';
 import { cinemaForEpisode, stremioWatchIdentity } from '../services/watchCinemaContext';
 import { withCatalogEpisodes } from '../services/catalogEpisodes';
 import '../watch.css';
+
+const ALL_FAILED = 'Todas as fontes disponíveis falharam. Você pode escolher uma fonte manualmente ou tentar as fontes novamente.';
 
 interface WatchSession { key: string; playback: Playback; resumeTime: number; anime?: CatalogAnime; cinema?: CinemaTitle }
 interface WatchLocation { anime?: CatalogAnime; cinema?: CinemaTitle; episode?: StreamingEpisode; autoPlay?: boolean; resume?: boolean; fromSources?: boolean }
@@ -142,11 +146,14 @@ function WatchEpisode({ episodeId, context, hints, anime, cinema, entryMode, ent
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
   const [exhausted, setExhausted] = useState(false);
   const failedSourcesRef = useRef(new Set<string>());
+  // Set when every listed source failed while others were still answering.
+  const waitingSourceRef = useRef<{ position: number; playRequested: boolean } | null>(null);
   const playbackRefreshRef = useRef<{ episodeId: string; position: number; playRequested: boolean } | null>(null);
   const { autoNext, autoSkipIntro } = useWatchPreferences();
   const sourceEpisode = /^(tatakai|toko):([1-9]\d*):(\d+(?:\.\d+)?)$/.exec(episodeId);
   const stremio = stremioWatchIdentity(episodeId);
   const titleKey = JSON.stringify(sourceQuery(new URLSearchParams(hints)).titles);
+  const hintTitles = JSON.parse(titleKey) as string[];
   const episodes = episodeList.data?.episodes || [];
   const requestKey = `${episodeId}:${hints}:${attempt}`;
   const loading = !episodeId || result.key !== requestKey;
@@ -177,6 +184,8 @@ function WatchEpisode({ episodeId, context, hints, anime, cinema, entryMode, ent
     : displayedEpisode?.title || (sourceEpisode ? `Episódio ${sourceEpisode[3]}` : episodeId === 'demo' ? 'Demonstração do player' : 'Episódio');
   const artwork = displayedEpisode?.thumbnail || anime?.banner || cinema?.background || anime?.poster || cinema?.poster;
   const artworkFallback = anime?.poster || cinema?.poster;
+  // TMDB sends CORS headers only on CORS requests and omits `Vary`: the video's poster needs its own cache entry.
+  const videoPoster = artwork?.startsWith('https://image.tmdb.org/') && !artwork.includes('?') ? `${artwork}?cors` : artwork;
   const sourceBack = new URLSearchParams(hints);
   if (sourceEpisode) { sourceBack.set('kind', 'anime'); sourceBack.set('id', sourceEpisode[2]); sourceBack.set('episode', sourceEpisode[3]); }
   const returnToSources = context?.fromSources || !!sourceQuery(new URLSearchParams(hints)).source;
@@ -223,10 +232,32 @@ function WatchEpisode({ episodeId, context, hints, anime, cinema, entryMode, ent
       setSource(orderedPlaybackSources(value)[0]);
       setSourceAttempt(value => value + 1);
       failedSourcesRef.current.clear();
+      waitingSourceRef.current = null;
       setRecoveryNotice(null);
       setExhausted(false);
       setContinuePlaying(startAutomatically);
       setResult({ key: requestKey, error: '' });
+      if (!value.pendingSources) return;
+      // Slower sources are added to the list without touching what is playing.
+      void streamingService.playback(episodeId, titles, false, true).then(late => {
+        if (!active) return;
+        setSession(current => current?.key === requestKey ? { ...current, playback: mergeLateSources(current.playback, late) } : current);
+        const waiting = waitingSourceRef.current;
+        waitingSourceRef.current = null;
+        if (!waiting) return;
+        const next = orderedPlaybackSources(late).find(item => !failedSourcesRef.current.has(item.url));
+        if (!next) { setRecoveryNotice(ALL_FAILED); return; }
+        setSession(current => current?.key === requestKey ? { ...current, resumeTime: waiting.position } : current);
+        setContinuePlaying(waiting.playRequested);
+        setExhausted(false);
+        setRecoveryNotice(`Outra fonte respondeu. Tentando ${next.label || 'a próxima'}…`);
+        setSource(next);
+      }).catch(() => {
+        if (!active) return;
+        setSession(current => current?.key === requestKey ? { ...current, playback: { ...current.playback, pendingSources: false } } : current);
+        if (waitingSourceRef.current) setRecoveryNotice(ALL_FAILED);
+        waitingSourceRef.current = null;
+      });
     }).catch((cause: unknown) => {
       if (active) setResult({ key: requestKey, error: cause instanceof Error ? cause.message : 'Não foi possível carregar o vídeo. Tente novamente em instantes.' });
     });
@@ -297,7 +328,10 @@ function WatchEpisode({ episodeId, context, hints, anime, cinema, entryMode, ent
     const next = orderedPlaybackSources(session.playback).find(item => !failedSourcesRef.current.has(item.url));
     if (!next) {
       setExhausted(true);
-      setRecoveryNotice('Todas as fontes disponíveis falharam. Você pode escolher uma fonte manualmente ou tentar as fontes novamente.');
+      if (session.playback.pendingSources) {
+        waitingSourceRef.current = { position: failure.currentTime, playRequested: failure.playRequested };
+        setRecoveryNotice('Esta fonte não respondeu. Aguardando as outras fontes…');
+      } else setRecoveryNotice(ALL_FAILED);
       return;
     }
     setSession({ ...session, resumeTime: failure.currentTime });
@@ -310,6 +344,7 @@ function WatchEpisode({ episodeId, context, hints, anime, cinema, entryMode, ent
     setSession({ ...session, resumeTime: playerRef.current?.getPosition() ?? session.resumeTime });
     setContinuePlaying(playerRef.current?.getPlayRequested() ?? false);
     failedSourcesRef.current.clear();
+    waitingSourceRef.current = null;
     setExhausted(false);
     setRecoveryNotice(null);
     setSource(chosen);
@@ -366,7 +401,7 @@ function WatchEpisode({ episodeId, context, hints, anime, cinema, entryMode, ent
       <div className="watch-screen" ref={screenRef}>
         <div className="watch-stage" ref={stageRef} aria-busy={loading && !error} aria-label="Área de reprodução">
           {session && source ? <VideoPlayer ref={playerRef} key={`${session.key}:${source.url}:${sourceAttempt}`} source={source}
-            fullscreenContainerRef={stageRef} suspended={!ready} autoSkipIntro={autoSkipIntro} poster={artwork}
+            fullscreenContainerRef={stageRef} suspended={!ready} autoSkipIntro={autoSkipIntro} poster={videoPoster}
             subtitles={activeSubtitles} episodeId={/^(?:toko|tatakai|stremio):/.test(episodeId) ? episodeId : undefined}
             initialSubtitleId={episodeExternalCaptions?.selectedId} onExternalSubtitleSelect={addExternalSubtitle}
             intro={source.url === session.playback.sources[0]?.url ? session.playback.intro : undefined}
@@ -398,7 +433,7 @@ function WatchEpisode({ episodeId, context, hints, anime, cinema, entryMode, ent
           {portugueseAlternative ? <>
             <p className="mt-2 text-xs text-slate-400">Há legenda em português em outra fonte. A troca também pode mudar o idioma do áudio.</p>
             <button type="button" className="button-secondary mt-3 min-h-11" onClick={() => chooseSource(portugueseAlternative)}>Usar fonte com legenda em português</button>
-          </> : <>
+          </> : playback?.pendingSources ? <p className="mt-2 text-xs text-slate-400">Buscando mais fontes; alguma pode ter legenda em português.</p> : <>
             <p className="mt-2 text-xs text-slate-400">{activeSubtitles.some(track => track.translationToken) ? 'Você pode gerar uma tradução em português na seção Sua experiência.' : !activeSubtitles.length ? 'A tradução automática precisa de uma legenda de origem. Você pode consultar as fontes novamente.' : 'Você pode consultar as fontes novamente para procurar legendas em português.'}</p>
             <button type="button" className="button-secondary mt-3 min-h-11" onClick={refreshPlayback}>Buscar fontes e legendas novamente</button>
           </>}
@@ -429,6 +464,8 @@ function WatchEpisode({ episodeId, context, hints, anime, cinema, entryMode, ent
           {playback.isDemo && <div className="mt-6 flex gap-3 rounded-xl border border-teal-400/15 bg-teal-400/5 p-4 text-sm leading-relaxed text-slate-300"><Info className="mt-0.5 h-5 w-5 shrink-0 text-teal-300" /><p>Este vídeo autorizado permite testar a reprodução, a qualidade e os controles. A faixa PT-BR contém orientações originais sobre o player. O catálogo de animes é separado da disponibilidade de episódios licenciados.</p></div>}
           {playback.attribution && <p className="mt-5 text-xs leading-relaxed text-slate-500">Conteúdo: <a href={playback.attribution.url} target="_blank" rel="noreferrer" className="text-slate-300 underline decoration-white/20 underline-offset-4 hover:text-teal-300">{playback.attribution.label}</a> · {playback.attribution.license}</p>}
         </>}
+        {sourceEpisode && /^[1-9]\d{0,4}$/.test(sourceEpisode[3]) && <EpisodeTorrents key={episodeId} animeId={sourceEpisode[2]} episode={Number(sourceEpisode[3])}
+          titles={hintTitles.length ? hintTitles : [anime?.title, anime?.titleOriginal].filter((title): title is string => !!title)} />}
       </section>
       {ready && playback && source && <>
         <aside aria-labelledby="watch-experience-title" className="watch-preferences">
@@ -441,6 +478,7 @@ function WatchEpisode({ episodeId, context, hints, anime, cinema, entryMode, ent
             const rank = Math.min(4, ...subtitlesForSource(playback, item).map(track => portugueseCaptionRank(track.language)));
             return <option key={`${item.url}:${index}`} value={item.url}>{item.label ?? (item.type === 'hls' ? 'HLS · qualidade automática' : 'MP4 · original')}{rank === 0 ? ' · legendas PT-BR' : rank < 4 ? ' · legendas em português' : ''}</option>;
           })}</select></label>
+          {playback.pendingSources && <p role="status" className="mt-2 flex items-center gap-2 text-xs text-slate-400"><Loader2 size={13} className="animate-spin" aria-hidden="true" />Buscando mais fontes…</p>}
           <AutomaticSubtitles key={episodeId} tracks={activeSubtitles} selectedTrackId={episodeExternalCaptions?.selectedId} onReady={addAutomaticSubtitle} />
           {captionStatus.sourceUrl === source.url && captionStatus.machineTranslated && <p role="status" aria-atomic="true" className="mt-4 rounded-lg bg-white/5 p-3 text-xs leading-relaxed text-slate-300">Tradução automática: pode conter erros.</p>}
           <div className="mt-6 border-t border-white/10 pt-5"><h3 className="text-xs font-semibold text-slate-300">Controles rápidos</h3><dl className="mt-3 space-y-3 text-xs text-slate-500"><div className="flex justify-between gap-4"><dt>Reproduzir / pausar</dt><dd className="text-slate-300">Espaço ou K</dd></div><div className="flex justify-between gap-4"><dt>Avançar / voltar 10s</dt><dd className="text-slate-300">← / →</dd></div><div className="flex justify-between gap-4"><dt>Tela cheia / som</dt><dd className="text-slate-300">F / M</dd></div></dl><p className="mt-3 text-[11px] leading-relaxed text-slate-600">Os atalhos funcionam com o foco no player.</p></div>

@@ -1,0 +1,39 @@
+/* Hoje no ar: os cartões ficam presos a uma linha do tempo com o "agora" no meio. */
+.today-strip { margin-bottom: clamp(40px, 4.6vw, 64px); }
+.today-track { position: relative; display: flex; align-items: stretch; margin: 0 -4px; padding: 4px 4px 6px; overflow-x: auto; overscroll-behavior-x: contain; }
+.today-track[data-can-prev='true'] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px); mask-image: linear-gradient(90deg, transparent, #000 48px); }
+.today-track[data-can-next='true'] { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 64px), transparent); }
+.today-track[data-can-prev='true'][data-can-next='true'] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(90deg, transparent, #000 48px, #000 calc(100% - 64px), transparent); }
+.today-item { position: relative; display: flex; flex: 0 0 268px; flex-direction: column; gap: 14px; padding-right: 16px; }
+.today-item:last-child { padding-right: 0; }
+/* Linha do tempo: cheia no que já passou, tracejada no que vem. */
+.today-item::before { content: ''; position: absolute; left: 0; right: 0; top: 41px; border-top: 2px dashed var(--line-2); }
+.today-item.is-aired::before { border-top: 2px solid rgb(88 224 188 / .34); }
+.today-item::after { content: ''; position: absolute; left: 0; top: 36px; width: 12px; height: 12px; border: 2px solid var(--line-3); border-radius: 50%; background: var(--ink-1); }
+.today-item.is-aired::after { border-color: var(--accent); background: var(--accent); }
+.today-time { height: 34px; color: var(--text-2); font-family: var(--font-display); font-size: 22px; font-weight: 700; letter-spacing: -.03em; line-height: 30px; font-variant-numeric: tabular-nums; }
+.today-item.is-aired .today-time { color: var(--text); }
+.today-card { display: flex; gap: 14px; min-height: 112px; margin-top: 4px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: linear-gradient(180deg, rgb(255 255 255 / .045), rgb(255 255 255 / .015)); }
+.today-card:hover { border-color: var(--accent-line); transform: translateY(-3px); }
+.today-poster { display: grid; place-items: center; flex-shrink: 0; width: 62px; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 9px; background: var(--ink-3); color: var(--text-3); }
+.today-poster img { width: 100%; height: 100%; object-fit: cover; }
+.today-item:not(.is-aired) .today-poster img { filter: saturate(.7) brightness(.85); }
+.today-copy { display: flex; flex-direction: column; min-width: 0; gap: 4px; }
+.today-copy strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.35; }
+.today-copy span { color: var(--text-2); font-size: 13px; }
+.today-copy small { margin-top: auto; color: var(--text-3); font-size: 12.5px; font-weight: 600; }
+.today-item.is-aired .today-copy small { color: var(--accent); }
+/* O agora: uma marca vertical entre o passado e o futuro. */
+.today-now { position: relative; display: flex; flex: 0 0 88px; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; margin-right: 16px; color: var(--accent); }
+.today-now::before { content: ''; position: absolute; top: 46px; bottom: 6px; left: calc(50% - 1px); width: 2px; border-radius: 2px; background: linear-gradient(var(--accent), transparent); box-shadow: 0 0 14px rgb(88 224 188 / .55); }
+.today-now span { padding: 2px 10px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; }
+.today-now time { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.today-loading { display: flex; gap: 16px; overflow: hidden; }
+.today-loading > span { flex: 0 0 252px; height: 150px; border-radius: var(--r-md); }
+@media (max-width: 760px) {
+  .today-track { margin-right: calc(-1 * var(--content-gutter)); padding-right: var(--content-gutter); }
+  .today-track[data-can-next='true'], .today-track[data-can-prev='true'] { -webkit-mask-image: none; mask-image: none; }
+  .today-item { flex-basis: 236px; padding-right: 12px; }
+  .today-now { flex-basis: 72px; margin-right: 12px; }
+  .today-loading > span { flex-basis: 224px; }
+}

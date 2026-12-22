@@ -23,7 +23,7 @@
     "test:stremio:real": "node scripts/check-stremio-playback.mjs",
     "test:anime-subtitles:real": "node scripts/check-anime-subtitle-search.mjs",
     "dev:source-host": "node scripts/start-source-host.cjs",
-    "setup:translator": "python3 scripts/setup-subtitle-translator.py"
+    "setup:translator": "node scripts/setup-subtitle-translator.cjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",

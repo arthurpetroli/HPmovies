@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, Compass, MonitorPlay, Play, Star, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, Compass, MonitorPlay, Play, Star, TrendingUp } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { AnimeCard } from '../components/anime/AnimeCard';
 import { AnimeHero } from '../components/anime/AnimeHero';
 import { AnimeWatchLink } from '../components/anime/AnimeWatchLink';
 import { AnimeRowCarousel } from '../components/anime/AnimeRowCarousel';
 import { ContinueWatching } from '../components/anime/ContinueWatching';
+import { MoodPicker } from '../components/anime/MoodPicker';
+import { TodayStrip } from '../components/anime/TodayStrip';
 import { genreLabel } from '../components/filters/genreLabels';
 import { CatalogError, CatalogSkeleton } from '../components/ui/CatalogState';
 import { catalogService } from '../services/catalog';
 import { useLibrary } from '../services/library';
 import { useCatalogRequest } from '../hooks/useCatalogRequest';
+import { useSynopsis } from '../services/synopsis';
 import type { CatalogAnime } from '../../shared/providers';
 
 /** Trilha de gêneros: cada gênero usa uma arte diferente e a rolagem tem setas, como nas demais fileiras. */
@@ -41,6 +45,12 @@ function GenreRail({ genres, all }: { genres: string[]; all: CatalogAnime[] }) {
   </section>;
 }
 
+/** Uma única obra em destaque entre as fileiras. */
+function EditorialFeature({ anime }: { anime: CatalogAnime }) {
+  const synopsis = useSynopsis(anime.description, anime.title);
+  return <section className="editorial-feature" aria-label="Uma história para descobrir"><AnimeWatchLink anime={anime} className="editorial-feature-art" aria-label={`Assistir ${anime.title}`}><img className="editorial-feature-backdrop" src={anime.banner} alt="" loading="lazy" decoding="async" /><img className="editorial-feature-poster" src={anime.poster} alt={anime.title} loading="lazy" decoding="async" /></AnimeWatchLink><div className="editorial-feature-copy"><div className="editorial-feature-meta">{anime.score != null && <span><Star size={15} fill="currentColor" />{(anime.score / 10).toFixed(1)} no AniList</span>}{anime.genres[0] && <span>{genreLabel(anime.genres[0])}</span>}</div><h2>{anime.title}</h2>{synopsis.text && <p>{synopsis.text}</p>}<AnimeWatchLink anime={anime} className="button-primary"><Play size={17} />Assistir agora</AnimeWatchLink></div></section>;
+}
+
 export function AnimeHomePage() {
   const [retry, setRetry] = useState(0);
   const [slide, setSlide] = useState(0);
@@ -59,19 +69,18 @@ export function AnimeHomePage() {
     {loading ? <><div className="hero-skeleton skeleton"><div className="content-width"><div className="skeleton hero-skeleton-title" /><div className="skeleton hero-skeleton-text" /></div></div><div className="content-width page-body"><CatalogSkeleton count={6} /></div></> : error ? <div className="content-width page-shell"><div className="page-heading"><h1>Um universo de histórias.<br />No seu ritmo.</h1><p>Guarde seus favoritos e continue de onde parou.</p></div><div className="format-discovery"><Link to="/explore"><Compass /><h2>Descobrir animes</h2><p>Dos clássicos aos próximos lançamentos.</p><ArrowUpRight /></Link><Link to="/manga"><MonitorPlay /><h2>Explorar mangás</h2><p>Capítulos e edições com preferência PT-BR.</p><ArrowUpRight /></Link><Link to="/novels"><TrendingUp /><h2>Ler novas histórias</h2><p>Light novels e uma experiência de leitura própria.</p><ArrowUpRight /></Link></div><ContinueWatching history={history} /><CatalogError message={error} onRetry={() => setRetry((value) => value + 1)} /><div className="flex flex-wrap justify-center gap-4 pb-12"><Link to="/watch/demo" className="button-primary"><Play size={16} />Testar player</Link><Link to="/novel/demo" className="button-secondary">Experimentar leitor textual</Link><Link to="/providers" className="button-secondary">Consultar fontes</Link></div></div> : home && <>
       {highlights.length > 0 && <AnimeHero anime={heroAnime} index={heroIndex} total={highlights.length} onSelect={setSlide} items={highlights} badge={`Em alta · nº ${heroIndex + 1}`} />}
       <div className="content-width page-body">
-        <nav className="discover-navigation scrollbar-hide" aria-label="Descobrir animes"><Link to="/" aria-current="page">Para você</Link><Link to="/category/most-popular">Populares</Link><Link to="/category/top-airing">Em exibição</Link><Link to="/category/top-upcoming">Em breve</Link><Link to="/explore">Todos os animes</Link></nav>
-        <ContinueWatching history={history} />
-        <AnimeRowCarousel title="Em alta agora" subtitle="As histórias que estão conquistando a comunidade." animes={home.trending} viewAllLink="/explore?sort=trending" />
-        <AnimeRowCarousel title="Os favoritos de todo mundo" subtitle="Grandes histórias que merecem um lugar na sua lista." animes={home.popular} viewAllLink="/category/most-popular" ranked />
-        {featured && <section className="editorial-feature" aria-label="Uma história para descobrir"><AnimeWatchLink anime={featured} className="editorial-feature-art" aria-label={`Assistir ${featured.title}`}><img className="editorial-feature-backdrop" src={featured.banner} alt="" loading="lazy" decoding="async" /><img className="editorial-feature-poster" src={featured.poster} alt={featured.title} loading="lazy" decoding="async" /></AnimeWatchLink><div className="editorial-feature-copy"><div className="editorial-feature-meta">{featured.score != null && <span><Star size={15} fill="currentColor" />{(featured.score / 10).toFixed(1)} no AniList</span>}{featured.genres[0] && <span>{genreLabel(featured.genres[0])}</span>}</div><h2>{featured.title}</h2>{featured.description && <p>{featured.description}</p>}<AnimeWatchLink anime={featured} className="button-primary"><Play size={17} />Assistir agora</AnimeWatchLink></div></section>}
+        <ContinueWatching history={history} catalog={all} />
+        <TodayStrip />
+        <AnimeRowCarousel title="Em alta agora" subtitle="Top 10 do momento na comunidade do AniList." animes={home.trending.slice(0, 10)} viewAllLink="/explore?sort=trending" renderItem={(anime, index) => <div className="top-ten-item" data-double={index >= 9 || undefined}><span className="top-ten-number" aria-hidden="true">{index + 1}</span><span className="sr-only">Posição {index + 1}</span><AnimeCard anime={anime} /></div>} />
+        <MoodPicker samples={home.popular.slice(0, 3)} />
+        <AnimeRowCarousel title="Os favoritos de todo mundo" subtitle="Grandes histórias que merecem um lugar na sua lista." animes={home.popular} viewAllLink="/category/most-popular" />
+        {featured && <EditorialFeature key={featured.id} anime={featured} />}
         <GenreRail genres={genres} all={all} />
         <AnimeRowCarousel title="A temporada está acontecendo" subtitle="Animes em exibição para acompanhar de perto." animes={home.airing} viewAllLink="/category/top-airing" />
         <AnimeRowCarousel title="Histórias que deixam uma marca" subtitle="Os animes mais bem avaliados no AniList." animes={home.topRated} viewAllLink="/explore?sort=score" />
-        {['Action', 'Fantasy', 'Romance'].map((genre) => { const items = all.filter((anime) => anime.genres.includes(genre)); return items.length >= 3 ? <AnimeRowCarousel key={genre} title={{ Action: 'Uma dose extra de adrenalina', Fantasy: 'Mundos além da imaginação', Romance: 'Histórias para sentir' }[genre] || genreLabel(genre)} subtitle={genreLabel(genre)} animes={items.slice(0, 12)} viewAllLink={`/explore?genre=${genre}`} /> : null; })}
         <AnimeRowCarousel title="Já no seu radar" subtitle="Os próximos lançamentos para ficar de olho." animes={home.upcoming} viewAllLink="/category/top-upcoming" />
         {list.length > 0 && <AnimeRowCarousel title="Histórias que você guardou" subtitle="Sua próxima sessão pode estar aqui." animes={list.map(entry => entry.anime).slice(0, 12)} viewAllLink="/library" />}
         <section className="format-discovery"><Link to="/manga"><BookOpen /><h2>Mais histórias entre páginas.</h2><p>Explore mangás e encontre sua próxima leitura em português.</p><ArrowUpRight /></Link><Link to="/novels"><Compass /><h2>Uma pausa para imaginar.</h2><p>Descubra light novels e leve sua leitura para outro universo.</p><ArrowUpRight /></Link></section>
-        <div className="catalog-end"><Compass size={28} /><h2>Sempre existe uma nova história.</h2><p>Descubra mais títulos, gêneros e mundos no catálogo.</p><Link to="/explore" className="button-secondary">Continuar explorando <ArrowRight size={16} /></Link><div><Link to="/watch/demo" className="text-link"><MonitorPlay size={15} />Experimentar o player de demonstração</Link></div></div>
       </div>
     </>}
   </main>;

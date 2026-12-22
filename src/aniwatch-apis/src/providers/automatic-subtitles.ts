@@ -26,6 +26,14 @@ const plainText = (input: string) => input.replace(/<[^>]*>/g, '').replace(/&(?:
 }).replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
 const escapeVtt = (input: string) => input.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/** Translation services must stay on this computer. */
+export function loopbackServiceUrl(value: string, name: string): string {
+  const url = new URL(value);
+  if (!['http:', 'https:'].includes(url.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error(`${name} deve apontar para um serviço local sem credenciais ou parâmetros.`);
+  return url.origin;
+}
+
 /** Only cue dialogue is translated; source timing and order never come from a model. */
 export function automaticSubtitleCues(input: string): Cue[] {
   if (Buffer.byteLength(input) > 500_000) throw new ApiError(400, 'AUTOMATIC_SUBTITLE_TOO_LARGE', 'A legenda excede o limite da tradução automática.');
@@ -72,17 +80,11 @@ export class AutomaticSubtitleProvider {
 
   constructor(options: Options = {}) {
     this.enabled = options.enabled ?? process.env.AUTOMATIC_SUBTITLES_ENABLED !== 'false';
-    const url = new URL(options.baseUrl ?? process.env.AUTOMATIC_SUBTITLES_URL ?? 'http://127.0.0.1:5000');
-    if (!['http:', 'https:'].includes(url.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-      || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('AUTOMATIC_SUBTITLES_URL deve apontar para um serviço local sem credenciais ou parâmetros.');
-    this.baseUrl = url.origin;
+    this.baseUrl = loopbackServiceUrl(options.baseUrl ?? process.env.AUTOMATIC_SUBTITLES_URL ?? 'http://127.0.0.1:5000', 'AUTOMATIC_SUBTITLES_URL');
     this.fetcher = options.fetcher ?? fetch;
     this.timeout = options.timeoutMs ?? 45_000;
     this.ollamaEnabled = options.ollamaEnabled ?? process.env.AUTOMATIC_SUBTITLES_OLLAMA_ENABLED === 'true';
-    const ollamaUrl = new URL(options.ollamaBaseUrl ?? process.env.AUTOMATIC_SUBTITLES_OLLAMA_URL ?? 'http://127.0.0.1:11434');
-    if (!['http:', 'https:'].includes(ollamaUrl.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(ollamaUrl.hostname)
-      || ollamaUrl.username || ollamaUrl.password || ollamaUrl.search || ollamaUrl.hash || ollamaUrl.pathname !== '/') throw new Error('AUTOMATIC_SUBTITLES_OLLAMA_URL deve apontar para um serviço local sem credenciais ou parâmetros.');
-    this.ollamaBaseUrl = ollamaUrl.origin;
+    this.ollamaBaseUrl = loopbackServiceUrl(options.ollamaBaseUrl ?? process.env.AUTOMATIC_SUBTITLES_OLLAMA_URL ?? 'http://127.0.0.1:11434', 'AUTOMATIC_SUBTITLES_OLLAMA_URL');
     this.ollamaModel = options.ollamaModel ?? process.env.AUTOMATIC_SUBTITLES_OLLAMA_MODEL ?? 'qwen3.5:9b';
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,120}$/.test(this.ollamaModel)) throw new Error('Modelo local Ollama inválido.');
     this.ollamaTimeout = options.timeoutMs ?? 120_000;

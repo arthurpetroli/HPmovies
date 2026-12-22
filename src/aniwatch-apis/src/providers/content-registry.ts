@@ -32,7 +32,7 @@ export class ContentRegistry {
   constructor(streaming: StreamingRegistry, providers?: ReadingContentProvider[], readonly imageGateway = new ContentImageGateway()) {
     this.providers = providers ?? [
       new TokoReadingProvider({ client: streaming.toko.client, config: streaming.toko.config, imageGateway }),
-      new TokoReadingProvider({ client: streaming.tatakai.client, config: streaming.tatakai.contentConfig, id: 'tatakai', name: 'Tatakai local', imageGateway }),
+      new TokoReadingProvider({ client: streaming.tatakai.client, config: streaming.tatakai.contentConfig, id: 'tatakai', name: 'Toko local', imageGateway }),
     ];
   }
 

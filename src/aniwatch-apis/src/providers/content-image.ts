@@ -91,7 +91,29 @@ function pinnedRequest(input: ImageRequest): Promise<ImageResponse> {
   });
 }
 
-export { sourceUrl as permittedContentUrl, permittedHeaders as permittedContentHeaders, pinnedRequest };
+const PRIVATE_NAME = /(?:^|\.)(?:localhost|local|internal|invalid|test|lan|home|onion|arpa)$/;
+const parsedUrl = (value: string): URL | undefined => { try { return new URL(value); } catch { return undefined; } };
+
+/**
+ * For operators who trust their allowed providers: admit this resource's own public
+ * DNS host and the Referer/Origin the provider asked for. Every other rule still applies,
+ * including the public-address check made on each DNS resolution.
+ */
+function trustedContentConfig(config: TokoConfig, source: string, headers: Record<string, string> = {}): TokoConfig {
+  if (!config.trustProviderMedia) return config;
+  const host = parsedUrl(source)?.hostname;
+  const origins = Object.entries(headers).flatMap(([name, value]) => {
+    const origin = ['referer', 'origin'].includes(name.toLowerCase()) && typeof value === 'string' ? parsedUrl(value)?.origin : undefined;
+    return origin ? [origin] : [];
+  });
+  return {
+    ...config,
+    allowedMediaHosts: host && !PRIVATE_NAME.test(host) ? [...new Set([...config.allowedMediaHosts, host])] : config.allowedMediaHosts,
+    allowedRequestOrigins: [...new Set([...(config.allowedRequestOrigins ?? []), ...origins])],
+  };
+}
+
+export { sourceUrl as permittedContentUrl, permittedHeaders as permittedContentHeaders, pinnedRequest, trustedContentConfig };
 
 /** Images can only be issued while resolving a chapter from a configured reading provider. */
 export class ContentImageGateway {
@@ -111,6 +133,7 @@ export class ContentImageGateway {
 
   issue(config: TokoConfig, provider: string, source: string, inputHeaders: Record<string, string>): string {
     if (!config.enabled || !config.contentAuthorized || !config.allowedProviders.includes(provider)) throw denied();
+    config = trustedContentConfig(config, source, inputHeaders);
     const url = sourceUrl(source, config); const headers = permittedHeaders(inputHeaders, config);
     const key = createHash('sha256').update(JSON.stringify([provider, url.href, headers, config.allowedMediaHosts, config.allowedRequestOrigins])).digest('hex');
     const existing = this.sources.get(key); const remembered = existing && this.tickets.get(existing);

@@ -20,15 +20,18 @@ test('navigation exposes working destinations and a keyboard-accessible search',
   await fixture(page);
   await page.goto('/');
   const rail = page.getByRole('navigation', { name: 'Navegação lateral' });
-  await expect(rail.getByRole('link', { name: 'Início', exact: true })).toHaveAttribute('aria-current', 'page');
+  // O logo é o caminho para o início; a busca fica sempre no topo.
+  await expect(page.locator('.rail-brand')).toHaveAttribute('aria-current', 'page');
+  await expect(rail.getByRole('link', { name: 'Início', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Buscar animes', exact: true })).toHaveCount(0);
   await expect(page.locator('.topbar')).toHaveCount(0);
   await expect(page.locator('.navigation-rail')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.getByRole('button', { name: 'Expandir navegação', exact: true }).click();
   await expect(page.locator('.navigation-rail')).toHaveClass(/is-expanded/);
   await page.getByRole('button', { name: 'Recolher navegação', exact: true }).click();
   await rail.getByRole('link', { name: 'Explorar animes', exact: true }).click();
-  await page.getByRole('button', { name: 'Buscar animes', exact: true }).click();
   await expect(page).toHaveURL('/explore');
+  await page.keyboard.press('/');
   await expect(page.getByRole('combobox', { name: 'Buscar animes', exact: true })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(false);
 });

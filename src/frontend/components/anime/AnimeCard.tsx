@@ -3,6 +3,7 @@ import { Bookmark, Check, Film, Info, Play, Star, X } from 'lucide-react';
 import type { CatalogAnime } from '../../../shared/providers';
 import { libraryService, useLibrary } from '../../services/library';
 import { genreLabel } from '../filters/genreLabels';
+import { useSynopsis } from '../../services/synopsis';
 import { AnimeWatchLink } from './AnimeWatchLink';
 import './AnimeCard.css';
 
@@ -24,6 +25,8 @@ export function AnimeCard({ anime, rank }: { anime: CatalogAnime; rank?: number 
   const previewButtonRef = useRef<HTMLButtonElement>(null);
   const previewId = useId();
   const previewOpen = openMode !== null;
+  // Só a prévia aberta pede tradução.
+  const synopsis = useSynopsis(anime.description, anime.title, previewOpen);
   const format = anime.format ? formatLabels[anime.format] || anime.format.replaceAll('_', ' ') : undefined;
   const episodes = anime.episodeCount != null ? `${anime.episodeCount} ${anime.episodeCount === 1 ? 'episódio' : 'episódios'}` : undefined;
   const metadata = [format, anime.year, episodes].filter(Boolean);
@@ -91,7 +94,7 @@ export function AnimeCard({ anime, rank }: { anime: CatalogAnime; rank?: number 
           )}
           <p className="anime-card-preview-meta">{metadata.join(' · ')}</p>
           {anime.status && <p className="anime-card-status">{statusLabels[anime.status] || anime.status}</p>}
-          <p className="anime-card-synopsis">{anime.description || 'A sinopse ainda não está disponível no catálogo.'}</p>
+          <p className="anime-card-synopsis">{synopsis.text || 'A sinopse ainda não está disponível no catálogo.'}</p>
           {!!anime.genres.length && <p className="anime-card-genres">{anime.genres.slice(0, 2).map(genreLabel).join(' · ')}</p>}
           <div className="anime-card-preview-actions">
             <span className="anime-card-details"><Play size={18} aria-hidden="true" /><span>Assistir agora</span></span>

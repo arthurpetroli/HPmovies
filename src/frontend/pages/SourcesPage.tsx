@@ -9,6 +9,8 @@ import { MangaDownloadButton } from '../components/manga/MangaDownloadButton';
 import { StremioSourceForm } from './StremioSourceForm';
 
 const kinds: Record<ContentKind, string> = { anime: 'Anime', manga: 'Mangá', novel: 'Light novel' };
+// Long series listed by several sources reach thousands of rows.
+const CHAPTER_PAGE = 60;
 
 export function SourcesPage() {
   const [params] = useSearchParams();
@@ -49,7 +51,7 @@ function SourceForm() {
         <label className="grid gap-2 text-sm text-slate-300">Tipo de conteúdo<select className="field-control" value={kind} onChange={event => setKind(event.target.value as ContentKind)}>{Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label className="grid gap-2 text-sm text-slate-300">ID no AniList<input className="field-control" required inputMode="numeric" pattern="(?:anilist:)?[1-9][0-9]{0,8}" placeholder="ID da obra" value={id} onChange={event => setId(event.target.value)} /></label>
         <label className="grid gap-2 text-sm text-slate-300">Título da obra<input className="field-control" required maxLength={200} placeholder="Nome original ou nome usado pela fonte" value={title} onChange={event => setTitle(event.target.value)} /></label>
-        <label className="grid gap-2 text-sm text-slate-300">Fonte<select className="field-control" value={source} onChange={event => setSource(event.target.value)}><option value="">Todas as conectadas</option><option value="tatakai">Tatakai local</option><option value="toko">Toko HTTP</option></select></label>
+        <label className="grid gap-2 text-sm text-slate-300">Fonte<select className="field-control" value={source} onChange={event => setSource(event.target.value)}><option value="">Todas as conectadas</option><option value="tatakai">Toko local</option><option value="toko">Toko externo</option></select></label>
         {kind === 'anime' && <label className="grid gap-2 text-sm text-slate-300">Episódio<input className="field-control" required type="number" min={0.001} max={100000} step="0.001" value={episode} onChange={event => setEpisode(event.target.value)} /></label>}
         {kind !== 'anime' && <><label className="grid gap-2 text-sm text-slate-300">Idioma dos capítulos<select className="field-control" value={language} onChange={event => setLanguage(event.target.value)}>{!readingLanguages.some(option => option.value === language) && <option value={language}>{language}</option>}{readingLanguages.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label className="grid gap-2 text-sm text-slate-300">Provedor específico (opcional)<input className="field-control" placeholder="Todos os provedores conectados" value={provider} onChange={event => setProvider(event.target.value)} maxLength={100} /></label></>}
         <div className="flex items-end"><button type="submit" className="button-primary w-full sm:w-auto"><Search size={17} />Consultar fontes</button></div>
@@ -78,6 +80,8 @@ function SourceResults({ params }: { params: URLSearchParams }) {
   const serialized = String(sourceParams({ ...sourceQuery(params), ...(kind !== 'anime' ? { language: selectedLanguage === 'all' ? undefined : selectedLanguage } : {}) }));
   const episode = params.get('episode') || '1';
   const [retry, setRetry] = useState(0);
+  const [filter, setFilter] = useState('');
+  const [limit, setLimit] = useState(CHAPTER_PAGE);
   const load = useCallback(async (): Promise<ContentChapterList | null> => {
     const query = sourceQuery(new URLSearchParams(serialized));
     if (kind === 'anime') {
@@ -94,6 +98,9 @@ function SourceResults({ params }: { params: URLSearchParams }) {
   if (!data) return null;
   const query = sourceQuery(new URLSearchParams(serialized));
   const availableChapters = data.chapters.filter(chapter => chapter.available);
+  const term = filter.trim().toLocaleLowerCase('pt-BR');
+  const matching = !term ? availableChapters : availableChapters.filter(chapter => /^\d+(?:\.\d+)?$/.test(term) ? chapter.number === term
+    : `${chapter.title} ${chapter.providerName} ${chapter.credits.join(' ')}`.toLocaleLowerCase('pt-BR').includes(term));
   const otherLanguages = data.languages.filter(language => selectedLanguage === 'pt' ? !language.toLowerCase().startsWith('pt') : language.toLowerCase() !== selectedLanguage.toLowerCase());
   const showOtherLanguages = () => { const next = new URLSearchParams(params); next.set('language', 'all'); setParams(next); saveReadingLanguage('all'); };
   return <section className="mt-9" aria-label="Conteúdo encontrado"><div className="section-heading"><div><h2>{data.available ? `${data.chapters.length} capítulos encontrados` : 'Nenhum capítulo disponível'}</h2><p role="status">{data.message}</p></div></div>
@@ -101,7 +108,9 @@ function SourceResults({ params }: { params: URLSearchParams }) {
     {!availableChapters.length && selectedLanguage !== 'all' && <div className="surface-card mb-5 p-4 text-sm text-slate-300"><p>Nenhum capítulo em {contentLanguageLabel(selectedLanguage).toLowerCase()} foi retornado por estas fontes para a obra.</p><button className="button-secondary button-sm mt-3" onClick={showOtherLanguages}>{otherLanguages.length ? 'Ver capítulos em outros idiomas' : 'Consultar todos os idiomas'}<ArrowRight size={15} /></button></div>}
     {data.partial && <p role="status" className="mb-5 text-sm text-amber-200">Algumas fontes não responderam. Os capítulos recebidos estão listados abaixo.</p>}
     {kind === 'manga' && availableChapters.length > 0 && <p className="mb-5 max-w-3xl text-sm leading-relaxed text-slate-400">Leia pelo site ou baixe um capítulo em CBZ para ler offline. O arquivo reúne as páginas na ordem da edição escolhida. O link para abrir no provedor fica disponível no leitor.</p>}
-    <div className="grid gap-3 sm:grid-cols-2">{availableChapters.map(chapter => {
+    {availableChapters.length > CHAPTER_PAGE && <label className="mb-4 grid max-w-sm gap-2 text-sm text-slate-300">Filtrar capítulos<input type="search" className="field-control" placeholder="Número, título ou fonte" value={filter} onChange={event => { setFilter(event.target.value); setLimit(CHAPTER_PAGE); }} /></label>}
+    {!!term && !matching.length && <p role="status" className="text-sm text-slate-400">Nenhum capítulo corresponde ao filtro.</p>}
+    <div className="grid gap-3 sm:grid-cols-2">{matching.slice(0, limit).map(chapter => {
       const suffix = sourceSuffix({ ...query, provider: chapter.providerId, language: chapter.language });
       const path = kind === 'novel' ? `/novel/${encodeURIComponent(id)}/read/${encodeURIComponent(chapter.id)}` : `/sources/manga/${encodeURIComponent(id)}/read/${encodeURIComponent(chapter.id)}`;
       const readingLink = <Link key={chapter.id} className={`flex min-h-11 min-w-0 items-center gap-4 rounded-xl p-4 transition ${kind === 'manga' ? 'hover:bg-white/[0.025]' : 'surface-card hover:border-teal-400/40'}`} to={`${path}${suffix}`}><BookOpen className="shrink-0 text-teal-300" size={23} /><div className="min-w-0 flex-1"><strong className="block truncate text-sm text-white">{chapter.number ? `${chapter.number} · ` : ''}{chapter.title}</strong><span className="mt-1 block text-xs text-slate-400">{chapter.providerName} · {contentLanguageLabel(chapter.language)}</span>{chapter.credits.length > 0 && <span className="mt-1 block truncate text-xs text-slate-500">{chapter.credits.join(' · ')}</span>}</div><ArrowRight className="shrink-0 text-slate-400" size={17} /></Link>;
@@ -128,6 +137,7 @@ function SourceResults({ params }: { params: URLSearchParams }) {
         </div>
       </div>;
     })}</div>
+    {matching.length > limit && <button type="button" className="button-secondary mt-5 min-h-11" onClick={() => setLimit(value => value + CHAPTER_PAGE)}>Mostrar mais capítulos ({matching.length - limit} restantes)</button>}
     {data.diagnostics.length > 0 && <details className="surface-card mt-6 p-4 text-sm text-slate-400"><summary className="cursor-pointer text-slate-300">Resposta das fontes</summary><ul className="mt-3 space-y-2">{data.diagnostics.map((diagnostic, index) => <li key={`${diagnostic.id}:${index}`}>{diagnostic.name || diagnostic.id}: {diagnostic.message}</li>)}</ul></details>}
   </section>;
 }

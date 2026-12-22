@@ -12,16 +12,36 @@ Também não valida a identidade do vídeo: essa correspondência depende da fon
 
 ## Instalação local
 
-Com Python 3 e suporte a `venv` disponíveis, execute na raiz do projeto:
+São dois motores independentes. O Argos traduz inglês em segundos; o Ollama
+cobre os demais idiomas e a origem não identificada, em minutos.
+
+Inglês (Argos). No Windows, instale o Python uma vez; em Linux e macOS basta um
+Python 3 com `venv`. Depois, na raiz do projeto:
 
 ```bash
+winget install Python.Python.3.12   # somente Windows
 npm run setup:translator
 npm run dev
 ```
 
-O host local inicia o tradutor quando encontra o modelo instalado e reutiliza
-um serviço já ativo. Para iniciar somente o tradutor, execute
-`~/.cache/hpmovies/subtitle-translator/venv/bin/python scripts/subtitle-translator.py`.
+O comando encontra o Python instalado mesmo quando `python` aponta para o atalho
+da Microsoft Store. O host local inicia o tradutor quando encontra o modelo e
+reutiliza um serviço já ativo. Para iniciar somente o tradutor, use o `python`
+do ambiente virtual (`venv\Scripts\python.exe` no Windows, `venv/bin/python`
+nos demais) em `~/.cache/hpmovies/subtitle-translator` para executar
+`scripts/subtitle-translator.py`.
+
+Outros idiomas (Ollama). Instale o [Ollama](https://ollama.com/download), que
+passa a iniciar junto com o sistema, baixe o modelo (cerca de 6,6 GB) e habilite
+no `.env`:
+
+```bash
+ollama pull qwen3.5:9b
+```
+
+```dotenv
+AUTOMATIC_SUBTITLES_OLLAMA_ENABLED=true
+```
 
 O instalador cria um ambiente Python isolado em
 `~/.cache/hpmovies/subtitle-translator`, instala CTranslate2 e SentencePiece e
@@ -62,6 +82,16 @@ O serviço fornecido traduz apenas inglês para português brasileiro. A interfa
 do provider usa o código genérico `pt`, pois uma instância alternativa do
 LibreTranslate pode oferecer outra variante de português. Não há inferência de
 idioma a partir do nome da fonte.
+
+Algumas fontes marcam todas as faixas como inglês e sem nome. Quando o rótulo é
+genérico (`Subtitle`) ou o idioma é `und`, a API lê o arquivo e identifica o
+idioma pelo alfabeto e por palavras frequentes. O nome aparece com
+“(detectado)”; sem segurança suficiente, a faixa fica como “Idioma não
+identificado” e só o Ollama a traduz. É uma estimativa, não um metadado da fonte.
+Faixas já nomeadas não são alteradas.
+
+As legendas embutidas em manifestos HLS continuam ignoradas pelo player. Nas
+fontes consultadas em 22/12/2026 nenhum manifesto trazia esse tipo de faixa.
 
 Cada arquivo aceita até 4.000 falas e 200.000 caracteres de diálogo. Os lotes
 contêm até 32 textos e 4.000 caracteres. A tradução recusa falas que excedam os

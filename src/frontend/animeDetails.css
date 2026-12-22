@@ -67,6 +67,9 @@
 .anime-details-section-title > a:hover { color: var(--accent); }
 .anime-details-synopsis { display: -webkit-box; max-width: 74ch; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; color: var(--text-2); font-size: 15.5px; line-height: 1.82; white-space: pre-line; }
 .anime-details-synopsis.is-expanded { display: block; }
+.synopsis-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; color: var(--text-3); font-size: 12.5px; }
+.synopsis-source button { min-height: 32px; color: var(--text-2); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.synopsis-source button:hover { color: var(--accent); }
 .anime-details-expand { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; color: var(--accent); font-size: 14px; font-weight: 600; }
 .anime-details-expand:hover { color: var(--accent-2); }
 .anime-details-trailer { margin-top: 28px; }

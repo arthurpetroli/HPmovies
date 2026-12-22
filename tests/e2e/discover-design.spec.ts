@@ -139,7 +139,7 @@ test('header navigation and keyboard search work across viewport sizes', async (
   await page.getByRole('navigation', { name: 'Navegação lateral', exact: true }).getByRole('link', { name: 'Explorar animes', exact: true }).click();
   await expect(page).toHaveURL('/explore');
   await noPageOverflow(page);
-  await page.getByRole('button', { name: 'Buscar animes', exact: true }).click();
+  await page.keyboard.press('/');
   const search = page.getByRole('combobox', { name: 'Buscar animes', exact: true });
   await expect(search).toBeFocused();
   await search.fill('Jornada');

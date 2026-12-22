@@ -26,5 +26,11 @@ export function saveReadingLanguage(language: string) {
 }
 
 export function contentLanguageLabel(language: string): string {
-  return readingLanguages.find(option => option.value.toLowerCase() === language.toLowerCase())?.label ?? language;
+  const known = readingLanguages.find(option => option.value.toLowerCase() === language.toLowerCase());
+  if (known) return known.label;
+  // Sources report codes beyond the selectable ones, such as "es".
+  try {
+    const name = new Intl.DisplayNames(['pt-BR'], { type: 'language', fallback: 'none' }).of(language);
+    return name ? name.charAt(0).toLocaleUpperCase('pt-BR') + name.slice(1) : language;
+  } catch { return language; }
 }

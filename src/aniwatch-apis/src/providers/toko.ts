@@ -9,6 +9,7 @@ import { TokoHttpClient } from './toko-http.js';
 import type { TokoEpisodeIndex, TokoStream } from './toko-http.js';
 import { streamMediaGateway } from './stream-media.js';
 import { isKnownSourceMismatch } from './source-mismatches.js';
+import { detectSubtitleLanguage, subtitleLanguageLabel, unlabelledSubtitle } from './subtitle-language.js';
 
 export interface TokoStreamingOptions {
   config?: TokoConfig;
@@ -18,6 +19,8 @@ export interface TokoStreamingOptions {
   /** Fixtures may inject transport verification; production always probes scoped tickets. */
   probe?: (source: StreamingSource, signal: AbortSignal) => Promise<void>;
   probeBudgetMs?: number;
+  /** Undefined means the file is not readable here, so its label is kept. */
+  readSubtitle?: (url: string) => Promise<Uint8Array | undefined>;
 }
 
 /** Only explicit language metadata is trusted. A label such as "sub" is unknown. */
@@ -47,15 +50,18 @@ export function normalizeTokoLanguage(value: string | undefined): string {
   try { return Intl.getCanonicalLocales(candidate)[0] ?? 'und'; } catch { return 'und'; }
 }
 
-/** Exact hosts or explicit streaming DNS families; no arbitrary destinations. */
-export function permittedMediaUrl(raw: string, allowedHosts: string[], allowedStreamDomains: string[] = []): string | undefined {
+/**
+ * Exact hosts or explicit streaming DNS families. `anyPublicHost` is the operator's opt-in to
+ * trust the allowed providers' CDNs; local names and literal addresses stay refused.
+ */
+export function permittedMediaUrl(raw: string, allowedHosts: string[], allowedStreamDomains: string[] = [], anyPublicHost = false): string | undefined {
   try {
     const url = new URL(raw);
     const hostname = url.hostname.toLowerCase();
     if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') || url.hash) return undefined;
-    const permitted = allowedHosts.includes(hostname) || allowedStreamDomains.some(domain => hostname === domain || hostname.endsWith(`.${domain}`));
+    const permitted = anyPublicHost || allowedHosts.includes(hostname) || allowedStreamDomains.some(domain => hostname === domain || hostname.endsWith(`.${domain}`));
     if (!permitted || !hostname.includes('.') ||
-        /(?:^|\.)(?:localhost|local|internal|invalid|test)$/.test(hostname) ||
+        /(?:^|\.)(?:localhost|local|internal|invalid|test|lan|home|onion|arpa)$/.test(hostname) ||
         /^\d+(?:\.\d+){3}$/.test(hostname) || hostname.includes(':')) return undefined;
     return url.toString();
   } catch { return undefined; }
@@ -65,19 +71,20 @@ export function normalizeTokoSource(source: TokoStream, config: TokoConfig, inde
   const providerId = normalizeProviderKey(source.providerKey || source.providerName);
   if (!config.contentAuthorized || !providerId || !config.allowedProviders.includes(providerId) || source.requiresHeaders && !source.headers) return undefined;
   if (source.type !== 'hls' && source.type !== 'mp4') return undefined;
-  let url = permittedMediaUrl(source.url, config.allowedMediaHosts, config.allowedStreamDomains);
+  let url = permittedMediaUrl(source.url, config.allowedMediaHosts, config.allowedStreamDomains, config.trustProviderMedia);
   if (!url) return undefined;
   try { url = streamMediaGateway.issue(config, providerId, url, source.type, source.headers); }
   catch { return undefined; }
   const audioLanguage = normalizeTokoLanguage(source.audioLanguage);
   const subtitles = source.subtitles.flatMap((track, trackIndex): StreamSubtitle[] => {
-    let subtitleUrl = permittedMediaUrl(track.url, config.allowedMediaHosts, config.allowedStreamDomains);
+    let subtitleUrl = permittedMediaUrl(track.url, config.allowedMediaHosts, config.allowedStreamDomains, config.trustProviderMedia);
     if (!subtitleUrl) return [];
     const inferred = /\.(srt|ass|ssa|vtt)$/i.exec(new URL(track.url).pathname)?.[1].toLowerCase();
     const suppliedFormat = track.format !== undefined ? track.format.trim().toLowerCase() : inferred ?? 'vtt';
     const format = suppliedFormat === 'ssa' ? 'ass' : suppliedFormat;
     if (!['vtt', 'srt', 'ass'].includes(format)) return [];
-    if (source.requiresHeaders || track.headers) {
+    // Trusted hosts are unknown CDNs: the gateway avoids browser CORS failures and direct requests to them.
+    if (source.requiresHeaders || track.headers || config.trustProviderMedia) {
       try { subtitleUrl = streamMediaGateway.issue(config, providerId, subtitleUrl, 'subtitle', track.headers ?? source.headers); }
       catch { return []; }
     }
@@ -110,20 +117,26 @@ export class TokoStreamingProvider implements AnimeStreamingProvider {
   readonly client: TokoHttpClient;
   private readonly probe: NonNullable<TokoStreamingOptions['probe']>;
   private readonly probeBudgetMs: number;
+  private readonly readSubtitle: NonNullable<TokoStreamingOptions['readSubtitle']>;
+  private readonly subtitleLanguages = new Map<string, string>();
 
   constructor(options: TokoStreamingOptions = {}) {
     this.id = options.id ?? 'toko';
     if (!['toko', 'tatakai'].includes(this.id)) throw new Error('Identidade de provedor inválida.');
-    this.name = options.name ?? 'Toko HTTP';
+    this.name = options.name ?? 'Toko externo';
     this.config = options.config ?? options.client?.config ?? integrationsConfig.toko;
     this.client = options.client ?? new TokoHttpClient(this.config);
     this.probe = options.probe ?? ((source, signal) => streamMediaGateway.probe(source.url, signal));
+    this.readSubtitle = options.readSubtitle ?? (async url => {
+      const token = /^\/api\/streaming\/media\/([^/?#]+)$/.exec(url)?.[1];
+      return token ? (await streamMediaGateway.media(token)).bytes : undefined;
+    });
     this.probeBudgetMs = Math.max(1, Math.min(8_000, options.probeBudgetMs ?? 8_000));
   }
 
   private get contentPermitted(): boolean {
     return this.config.contentAuthorized && this.config.allowedProviders.length > 0
-      && (this.config.allowedMediaHosts.length > 0 || (this.config.allowedStreamDomains?.length ?? 0) > 0);
+      && (this.config.allowedMediaHosts.length > 0 || (this.config.allowedStreamDomains?.length ?? 0) > 0 || this.config.trustProviderMedia === true);
   }
 
   private status(state: ProviderState, technicalAvailable: boolean, message: string): ProviderDiagnostic {
@@ -136,11 +149,11 @@ export class TokoStreamingProvider implements AnimeStreamingProvider {
   }
 
   async diagnostic(): Promise<ProviderDiagnostic> {
-    if (!this.config.enabled) return this.status('unavailable', false, 'Toko desativado. Configure um serviço HTTP local permitido para ativar os diagnósticos.');
+    if (!this.config.enabled) return this.status('unavailable', false, 'Adaptador para um servidor Toko separado (TOKO_ENABLED), não usado. O bundle .kai instalado roda no “Toko local”.');
     try {
       await this.client.ready();
       return this.contentPermitted
-        ? this.status('available', true, 'Toko HTTP e bundle disponíveis. Cada resultado ainda precisa corresponder ao provedor e ao domínio de mídia permitidos.')
+        ? this.status('available', true, 'Bundle do Toko disponível. Cada resultado ainda precisa corresponder ao provedor permitido e passar pela verificação do vídeo.')
         : this.status('unauthorized', true, 'Toko respondeu, mas nenhuma permissão completa de reprodução foi configurada. Saúde técnica não concede direitos de conteúdo.');
     } catch (error) {
       return this.status(errorState(error), false, error instanceof ApiError ? error.message : 'Falha ao verificar a disponibilidade do Toko.');
@@ -162,7 +175,7 @@ export class TokoStreamingProvider implements AnimeStreamingProvider {
       const first = indexed[0];
       // Keep a genuine source index visible even when its first video's CDN
       // fails. Other entries are resolved independently when selected.
-      const probe = await this.resolveSources(Number(animeId), first.number, titles)
+      const probe = await this.firstPlayable(Number(animeId), first.number, titles)
         .catch(error => ({
           sources: [] as StreamingSource[], failureState: errorState(error),
           message: error instanceof ApiError ? error.message : undefined,
@@ -191,14 +204,46 @@ export class TokoStreamingProvider implements AnimeStreamingProvider {
     }
   }
 
-  private async resolveSources(anilistId: number, episode: number, titles?: string[], refresh = false) {
-    const result = refresh ? await this.client.streams(anilistId, episode, titles, true)
-      : await this.client.streams(anilistId, episode, titles);
+  /** Stream providers the operator allowed; empty when the host cannot list them. */
+  async streamProviders(): Promise<string[]> {
+    if (!this.config.enabled || !this.contentPermitted) return [];
+    const listed = await this.client.providers();
+    return listed.filter(item => item.kind === 'stream' && this.config.allowedProviders.includes(item.name)).map(item => item.name);
+  }
+
+  /** Availability needs one confirmed source, so the first provider delivering one settles it. */
+  private async firstPlayable(anilistId: number, episode: number, titles?: string[]) {
+    const providers = await this.streamProviders().catch(() => [] as string[]);
+    if (providers.length < 2) return this.resolveSources(anilistId, episode, titles);
+    try {
+      return await Promise.any(providers.map(async provider => {
+        const result = await this.resolveSources(anilistId, episode, titles, false, provider);
+        if (!result.sources.length) throw result;
+        return result;
+      }));
+    } catch (error) {
+      const failures = (error as AggregateError).errors as unknown[];
+      const states = failures.map(failure => failure && typeof failure === 'object' && 'failureState' in failure
+        ? failure.failureState as ProviderState : errorState(failure));
+      return {
+        sources: [] as StreamingSource[],
+        failureState: (['unauthorized', 'connection_error', 'unavailable'] as const).find(state => states.includes(state)) ?? 'empty' as ProviderState,
+        message: failures.find((failure): failure is ApiError => failure instanceof ApiError)?.message,
+      };
+    }
+  }
+
+  private async resolveSources(anilistId: number, episode: number, titles?: string[], refresh = false, provider?: string) {
+    const result = provider ? await this.client.providerStreams(provider, anilistId, episode, titles, refresh)
+      : refresh ? await this.client.streams(anilistId, episode, titles, true)
+        : await this.client.streams(anilistId, episode, titles);
     const eligible = result.sources.filter(source => !isKnownSourceMismatch({
       anilistId, episode, providerId: normalizeProviderKey(source.providerKey || source.providerName),
       audioLanguage: normalizeTokoLanguage(source.audioLanguage), type: source.type,
     }));
-    const candidates = eligible.flatMap((source, index) => {
+    // Embedded pages and torrents cannot play here: that is absence, not a permission problem.
+    const direct = eligible.filter(source => source.type === 'hls' || source.type === 'mp4');
+    const candidates = direct.flatMap((source, index) => {
       const normalized = normalizeTokoSource(source, this.config, index);
       return normalized ? [normalized] : [];
     });
@@ -215,12 +260,38 @@ export class TokoStreamingProvider implements AnimeStreamingProvider {
     try { await Promise.all([worker(), worker()]); }
     finally { clearTimeout(timer); }
     const sources = candidates.filter(source => confirmed.has(source));
-    const failureState: ProviderState = !eligible.length ? 'empty'
+    const failureState: ProviderState = !direct.length ? 'empty'
       : !candidates.length || failures.some(error => error instanceof ApiError && error.code === 'STREAM_MEDIA_NOT_PERMITTED') ? 'unauthorized' : 'connection_error';
-    return { sources, returnedSources: eligible.length, failureState };
+    return { sources, returnedSources: direct.length, failureState };
   }
 
-  async playback(episodeId: string, titles?: string[], refresh = false): Promise<Playback> {
+  /** Tracks without a trustworthy label are read and named by their dialogue. */
+  private async identifySubtitles(sources: StreamingSource[]): Promise<StreamingSource[]> {
+    const queue = [...new Map(sources.flatMap(source => source.subtitles ?? [])
+      .filter(track => unlabelledSubtitle(track) && !this.subtitleLanguages.has(track.url)).map(track => [track.url, track])).values()].slice(0, 24);
+    const unreadable = new Set(queue.map(track => track.url));
+    const worker = async () => {
+      for (let track = queue.shift(); track; track = queue.shift()) {
+        try {
+          const bytes = await this.readSubtitle(track.url);
+          // A direct URL is not fetched here; its provider label is kept.
+          if (bytes) this.subtitleLanguages.set(track.url, detectSubtitleLanguage(new TextDecoder().decode(bytes), track.format) ?? 'und');
+          unreadable.delete(track.url);
+        } catch { /* Stays unidentified. */ }
+      }
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([Promise.all([worker(), worker(), worker(), worker()]), new Promise(resolve => { timer = setTimeout(resolve, 4_000); })]);
+    clearTimeout(timer);
+    queue.length = 0;
+    while (this.subtitleLanguages.size > 500) this.subtitleLanguages.delete(this.subtitleLanguages.keys().next().value!);
+    return sources.map(source => !source.subtitles ? source : { ...source, subtitles: source.subtitles.map(track => {
+      const language = !unlabelledSubtitle(track) ? undefined : this.subtitleLanguages.get(track.url) ?? (unreadable.has(track.url) ? 'und' : undefined);
+      return language ? { ...track, language, label: subtitleLanguageLabel(language) } : track;
+    }) });
+  }
+
+  async playback(episodeId: string, titles?: string[], refresh = false, provider?: string): Promise<Playback> {
     const prefix = `${this.id}:`;
     const token = episodeId.startsWith(prefix) ? episodeId.slice(prefix.length) : '';
     const match = /^([1-9]\d{0,9}):((?:0|[1-9]\d{0,5})(?:\.\d{1,3})?)$/.exec(token);
@@ -237,13 +308,14 @@ export class TokoStreamingProvider implements AnimeStreamingProvider {
       value => { episodeIndex.value = value; },
       () => { /* An unavailable index does not invalidate verified media. */ },
     );
-    const result = await this.resolveSources(Number(match[1]), Number(match[2]), titles, refresh);
+    const result = await this.resolveSources(Number(match[1]), Number(match[2]), titles, refresh, provider);
     if (!result.sources.length) {
       if (result.failureState === 'unauthorized') throw new ApiError(503, 'TOKO_UNAUTHORIZED', 'As fontes retornadas não atendem às permissões de domínio, provedor ou cabeçalhos configuradas.');
       if (result.returnedSources > 0) throw new ApiError(502, 'STREAM_MEDIA_UNAVAILABLE', 'Nenhuma fonte passou na verificação inicial de vídeo. Reabra o episódio ou escolha outra fonte.');
       throw new ApiError(404, 'EPISODE_UNAVAILABLE', 'O Toko não encontrou mídia disponível para este episódio.');
     }
-    const subtitles = [...new Map(result.sources.flatMap((source) => source.subtitles).map((track) => [`${track.url}:${track.language}`, track])).values()];
+    const sources = await this.identifySubtitles(result.sources);
+    const subtitles = [...new Map(sources.flatMap((source) => source.subtitles ?? []).map((track) => [`${track.url}:${track.language}`, track])).values()];
     subtitles.sort((a, b) => Number(b.language === 'pt-BR') - Number(a.language === 'pt-BR'));
     const indexed = [...new Map((episodeIndex.value?.episodes ?? []).map((episode) => [episode.number, episode])).values()].sort((a, b) => a.number - b.number);
     const position = indexed.findIndex((episode) => episode.number === Number(match[2]));
@@ -253,12 +325,13 @@ export class TokoStreamingProvider implements AnimeStreamingProvider {
       episode: { id: episodeId, title: indexed[position]?.title || `Episódio ${match[2]}`, number: Number(match[2]), available: true,
         ...(indexed[position]?.thumbnail ? { thumbnail: indexed[position].thumbnail } : {}),
       },
-      sources: result.sources, subtitles,
-      audioLanguages: [...new Set(result.sources.map((source) => source.audioLanguage).filter((language): language is string => !!language && language !== 'und'))],
+      sources, subtitles,
+      audioLanguages: [...new Set(sources.map((source) => source.audioLanguage).filter((language): language is string => !!language && language !== 'und'))],
       isDemo: false,
       ...(previous ? { previousEpisodeId: `${this.id}:${match[1]}:${previous.number}` } : {}),
       ...(next ? { nextEpisodeId: `${this.id}:${match[1]}:${next.number}` } : {}),
-      diagnostics: [this.status('available', true, 'Manifesto e primeiro trecho de vídeo verificados por uma fonte e domínio de mídia permitidos.')],
+      diagnostics: [{ ...this.status('available', true, 'Manifesto e primeiro trecho de vídeo verificados por uma fonte e domínio de mídia permitidos.'),
+        ...(provider ? { id: `${this.id}:${provider}`, name: `${this.name} · ${provider}` } : {}) }],
     };
   }
 }

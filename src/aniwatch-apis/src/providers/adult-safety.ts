@@ -12,26 +12,16 @@
  * are not used: they matched many adult-only titles.
  */
 
-/**
 export const BLOCKED_ANILIST_TAGS = [
   'Primarily Child Cast', 'Primarily Teen Cast', 'Kids', 'Age Regression',
   'School', 'School Club', 'Boarding School',
 ] as const;
-*/
-
-
-export const BLOCKED_ANILIST_TAGS = [
-  
-] as const;
-
 
 /** Lowercase ASCII-folded text with hyphens and underscores as spaces. */
 const normalize = (value: string): string => value.normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .toLowerCase().replace(/[\s_-]+/g, ' ').trim();
 
 /** AniList names plus the tag and genre names used by HAnime, HentaiHaven and the Brazilian sites. */
-
-/**
 const BLOCKED_TAGS = new Set([
   ...BLOCKED_ANILIST_TAGS,
   'loli', 'lolis', 'lolicon', 'shota', 'shotas', 'shotacon', 'toddler', 'toddlercon', 'child', 'children',
@@ -40,12 +30,6 @@ const BLOCKED_TAGS = new Set([
   'high school', 'highschool', 'kindergarten',
   // Genre names on animeshentai, assistirhentai and muitohentai.
   'vida escolar', 'escolar', 'escola', 'colegial', 'colegiais', 'novinha', 'novinhas', 'ninfeta', 'ninfetas',
-].map(normalize));
-*/
-
-const BLOCKED_TAGS = new Set([
-  ...BLOCKED_ANILIST_TAGS,
-  
 ].map(normalize));
 
 
@@ -67,6 +51,11 @@ const BLOCKED_TERMS = new RegExp(`(?:^|[^a-z0-9])(?:${TERMS.join('|')})(?=$|[^a-
 /** AniList character ages are free text ("17", "16-17", "~15"); any number below 18 blocks. */
 export function minorCharacterAge(ages: ReadonlyArray<unknown>): boolean {
   return ages.some(age => typeof age === 'string' && (age.match(/\d+/g) ?? []).some(value => Number(value) < 18));
+}
+
+/** Sexualised-minor markers in release names; school settings of ordinary series stay untouched. */
+export function namesSexualisedMinors(value: string): boolean {
+  return /(?:^|[^a-z])(?:loli(?:s|con)?|shota(?:s|con)?|toddlercon)(?=$|[^a-z])/.test(normalize(value));
 }
 
 /**

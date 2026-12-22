@@ -9,6 +9,7 @@ does not run a LibreTranslate installation or expose a public translation API.
 import json
 import os
 from pathlib import Path
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -100,5 +101,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print(f"[legendas] Tradutor local EN→PT-BR em http://127.0.0.1:{PORT}; modelo Argos/OPUS-MT CC BY 4.0.", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

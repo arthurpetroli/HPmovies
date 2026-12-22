@@ -48,6 +48,15 @@
 .watch-sidebar-skeleton { padding: 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--ink-2); }
 .watch-sidebar-skeleton h2 { margin-bottom: 20px; font-weight: 650; }
 .watch-sidebar-skeleton > .skeleton { height: 72px; margin-top: 12px; border-radius: var(--r-sm); }
+.watch-torrents { margin-top: 22px; padding: 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--ink-2); }
+.watch-torrents h2 { font-size: 15px; font-weight: 650; }
+.watch-torrents > p { margin: 8px 0 12px; color: var(--text-3); font-size: 13px; line-height: 1.6; }
+.watch-torrents button, .watch-torrents a { min-height: 44px; font-size: 13px; }
+.watch-torrents ul { margin-bottom: 8px; }
+.watch-torrents li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.watch-torrents li > div:first-child { display: grid; flex: 1 1 260px; min-width: 0; gap: 4px; font-size: 13.5px; overflow-wrap: anywhere; }
+.watch-torrents small { color: var(--text-3); font-size: 12px; }
+.watch-torrents-actions { display: flex; gap: 8px; }
 @keyframes watch-enter { from { opacity: 0; } to { opacity: 1; } }
 @media (min-width: 1101px) { .watch-screen { grid-column: 1; grid-row: 1; } .watch-sidebar { grid-column: 2; grid-row: 1; } }
 @media (max-width: 1100px) {

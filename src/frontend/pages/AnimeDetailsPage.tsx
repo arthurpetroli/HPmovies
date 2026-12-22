@@ -11,6 +11,7 @@ import { catalogService } from '../services/catalog';
 import { libraryService, useLibrary } from '../services/library';
 import { streamingService } from '../services/streaming';
 import { useCatalogRequest } from '../hooks/useCatalogRequest';
+import { useSynopsis } from '../services/synopsis';
 import { withCatalogEpisodes } from '../services/catalogEpisodes';
 import '../animeDetails.css';
 
@@ -72,6 +73,10 @@ export function AnimeDetailsPage() {
   const { data: availability, error: streamError, loading: episodesLoading } = useCatalogRequest(`episodes:${animeId}:${titleKey}:${episodeRetry}`, streamLoader);
   const { list } = useLibrary();
   const entry = list.find((saved) => saved.anime.id === animeId);
+  const description = anime?.description?.replace(/\n{3,}/g, '\n\n');
+  const synopsis = useSynopsis(description, anime?.title);
+  const [originalFor, setOriginalFor] = useState('');
+  const showOriginal = originalFor === animeId;
   if (loading) return <main id="main-content" className="anime-details" aria-busy="true" aria-label="Carregando detalhes"><div className="anime-details-ambient skeleton" /><div className="anime-details-container"><div className="anime-details-loading"><div className="anime-details-cover skeleton" /><div><div className="skeleton skeleton-title" /><div className="skeleton skeleton-meta" /><div className="skeleton skeleton-description" /></div></div></div></main>;
   if (error || !anime) return <main id="main-content" className="page-shell content-width"><Link className="back-link" to="/explore"><ArrowLeft size={16} />Voltar ao catálogo</Link><CatalogError message={error} onRetry={() => setRetry((value) => value + 1)} /></main>;
   const links = (anime.externalLinks || []).filter((link) => /^https:\/\//i.test(link.url));
@@ -127,7 +132,8 @@ export function AnimeDetailsPage() {
           <div className="anime-details-body">
             <section className="anime-details-overview" aria-labelledby="anime-overview-heading" id="visao-geral">
               <div className="anime-details-section-title"><h2 id="anime-overview-heading">Sobre o anime</h2></div>
-              <p className={`anime-details-synopsis${expanded ? ' is-expanded' : ''}`}>{anime.description?.replace(/\n{3,}/g, '\n\n') || 'A sinopse deste anime ainda não está disponível no catálogo.'}</p>
+              <p className={`anime-details-synopsis${expanded ? ' is-expanded' : ''}`} lang={synopsis.translated && !showOriginal ? 'pt-BR' : undefined}>{(showOriginal ? description : synopsis.text) || 'A sinopse deste anime ainda não está disponível no catálogo.'}</p>
+              {synopsis.translated && <p className="synopsis-source">{showOriginal ? 'Texto original do catálogo.' : 'Traduzida automaticamente neste computador.'} <button type="button" onClick={() => setOriginalFor(showOriginal ? '' : animeId)}>{showOriginal ? 'Ver tradução' : 'Ver original'}</button></p>}
               {anime.description && anime.description.length > 400 && <button type="button" className="anime-details-expand" onClick={() => setExpandedAnime(expanded ? '' : animeId)} aria-expanded={expanded}>{expanded ? 'Ler menos' : 'Ler sinopse completa'}</button>}
               <AnimeTrailer key={anime.id} anime={anime} />
             </section>

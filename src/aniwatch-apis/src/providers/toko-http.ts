@@ -38,6 +38,23 @@ export interface TokoStreamResponse {
   providerStatus: Array<{ provider: string; status: string }>;
 }
 
+export interface TokoProviderInfo {
+  name: string;
+  kind: string;
+}
+
+export interface TokoTorrent {
+  magnet: string;
+  title: string;
+  providerName: string;
+  providerKey: string;
+  size?: string;
+  quality?: string;
+  seeders?: number;
+  leechers?: number;
+  language?: string;
+}
+
 export interface TokoEpisodeIndex {
   provider: string | null;
   episodeCount: number;
@@ -107,6 +124,14 @@ const count = (value: unknown, max = 100_000): number => {
   return value;
 };
 
+/** Some aggregators label a chapter `provider@group`; permission belongs to the provider. */
+export const baseProvider = (value: string): string => value.split('@')[0];
+
+const PROVIDER_NAME = /^[a-zA-Z0-9_-]{1,80}$/;
+/** Only BitTorrent magnet links are offered to the browser, never a file URL from an indexer. */
+const isMagnet = (value: string): boolean => value.startsWith('magnet:?') && !/[\s"'<>\\]/.test(value)
+  && /[?&]xt=urn:bt(?:ih|mh):[a-z0-9]{32,68}(?:&|$)/i.test(value);
+
 /** Browser artwork only: no proxy request, local host, credentials or video URL. */
 function thumbnailUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > 2048 || [...value].some(char => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127)) return undefined;
@@ -151,11 +176,12 @@ export class TokoHttpClient {
     this.fetcher = options.fetcher ?? fetch;
     this.cache = options.cache ?? new AniwatchAPICache({ maxEntries: 128 });
     this.retryDelayMs = Math.max(0, Math.min(options.retryDelayMs ?? 150, 1_000));
-    // Four requests at a time; others wait briefly in order instead of failing immediately.
-    this.slots = new RequestSlots(4, Math.min(20_000, Math.max(2_000, config.timeoutMs * 2)), () => new ApiError(503, 'TOKO_BUSY', 'O Toko já está verificando outras consultas. Tente novamente.'));
+    // A few requests at a time; others wait briefly in order instead of failing immediately.
+    // The local host is queried once per provider, so it needs more slots than a remote service.
+    this.slots = new RequestSlots(this.apiMode === 'extension-host' ? 8 : 4, Math.min(20_000, Math.max(2_000, config.timeoutMs * 2)), () => new ApiError(503, 'TOKO_BUSY', 'O Toko já está verificando outras consultas. Tente novamente.'));
   }
 
-  private async json<T>(path: string, params: URLSearchParams, parse: (input: unknown) => T, ttl: number, scope = '', refresh = false): Promise<T> {
+  private async json<T>(path: string, params: URLSearchParams, parse: (input: unknown) => T, ttl: number, scope = '', refresh = false, maxBytes = 2_000_000): Promise<T> {
     if (!this.config.enabled) throw new ApiError(503, 'TOKO_DISABLED', 'A integração HTTP do Toko está desativada.');
     // Paths are constants from verified endpoints; untrusted values only enter query parameters.
     const base = this.config.baseUrl.replace(/\/api\/v3\/?$/, '');
@@ -193,7 +219,7 @@ export class TokoHttpClient {
             return invalid();
           }
           const declared = Number(response.headers.get('content-length') ?? 0);
-          if (declared > 2_000_000) {
+          if (declared > maxBytes) {
             await response.body?.cancel();
             throw new ApiError(502, 'TOKO_RESPONSE_TOO_LARGE', 'A resposta do Toko excedeu o limite de tamanho.');
           }
@@ -205,7 +231,7 @@ export class TokoHttpClient {
             const chunk = await reader.read();
             if (chunk.done) break;
             bytes += chunk.value.byteLength;
-            if (bytes > 2_000_000) {
+            if (bytes > maxBytes) {
               await reader.cancel();
               throw new ApiError(502, 'TOKO_RESPONSE_TOO_LARGE', 'A resposta do Toko excedeu o limite de tamanho.');
             }
@@ -287,49 +313,104 @@ export class TokoHttpClient {
     }), 120);
   }
 
-  streams(anilistId: number, episode: number, titles?: string[], refresh = false): Promise<TokoStreamResponse> {
+  /** Playback and torrent lookups require an explicit permission, checked before any request. */
+  private episodeQuery(anilistId: number, episode: number, titles?: string[]): URLSearchParams {
     if (!this.config.contentAuthorized || !this.config.allowedProviders.length
-      || !(this.config.allowedMediaHosts.length || this.config.allowedStreamDomains?.length)) {
+      || !(this.config.allowedMediaHosts.length || this.config.allowedStreamDomains?.length || this.config.trustProviderMedia)) {
       throw new ApiError(503, 'TOKO_UNAUTHORIZED', 'Nenhuma fonte autorizada foi configurada para reprodução no Toko.');
     }
     if (!Number.isFinite(episode) || episode <= 0 || episode > 100_000) throw new ApiError(400, 'INVALID_EPISODE', 'Episódio inválido.');
     const params = this.query(anilistId, titles);
     params.set('episode', String(episode));
-    // The verified API supports these bounded runner controls, but no provider filter.
-    params.set('maxConcurrency', '2');
     params.set('maxRetries', '0');
     params.set('timeoutMs', String(Math.max(250, this.config.timeoutMs - 250)));
+    return params;
+  }
+
+  private parseSources(value: unknown): TokoStream[] {
+    return list(value, 2_000).map((item): TokoStream => {
+      const row = object(item);
+      const url = text(row.url, 8_192);
+      const type = text(row.type, 30);
+      if (!url || !type) return invalid();
+      const headers = responseHeaders(row.headers);
+      return {
+        url, type,
+        providerKey: text(row.providerKey, 150) ?? '',
+        providerName: text(row.providerName, 150) ?? text(row.source, 150) ?? '',
+        quality: text(row.quality, 50),
+        audioLanguage: text(row.audioLanguage, 64),
+        requiresHeaders: Object.keys(headers).length > 0,
+        ...(Object.keys(headers).length ? { headers } : {}),
+        subtitles: (row.subtitles === undefined ? [] : list(row.subtitles, 100)).map((track) => {
+          const subtitle = object(track);
+          const subtitleUrl = text(subtitle.url, 8_192) ?? text(subtitle.file, 8_192);
+          if (!subtitleUrl) return invalid();
+          return {
+            url: subtitleUrl,
+            label: text(subtitle.label, 100) ?? 'Legenda sem identificação',
+            language: text(subtitle.language, 64) ?? 'und',
+            ...(subtitle.format !== undefined ? { format: text(subtitle.format, 30) ?? 'unsupported' } : {}),
+            default: subtitle.default === true,
+            ...(subtitle.headers ? { headers: responseHeaders(subtitle.headers) } : {}),
+          };
+        }),
+      };
+    });
+  }
+
+  /** The installed bundle's inventory; only the local extension host offers it. */
+  providers(): Promise<TokoProviderInfo[]> {
+    if (this.apiMode !== 'extension-host') return Promise.resolve([]);
+    return this.json('/api/v3/toko/providers', new URLSearchParams(), input => list(object(input).providers, 500).flatMap(item => {
+      const row = object(item);
+      const name = text(row.name, 80), kind = text(row.kind, 20);
+      return name && kind && PROVIDER_NAME.test(name) ? [{ name, kind }] : [];
+    }), 300);
+  }
+
+  /** One provider per request, so a slow source never delays the others. */
+  providerStreams(provider: string, anilistId: number, episode: number, titles?: string[], refresh = false): Promise<TokoStreamResponse> {
+    if (!PROVIDER_NAME.test(provider)) throw new ApiError(400, 'INVALID_PROVIDER', 'Provedor inválido.');
+    const params = this.episodeQuery(anilistId, episode, titles);
+    params.set('timeoutMs', String(Math.max(250, Math.min(20_000, this.config.timeoutMs - 250))));
+    return this.json(`/api/v3/toko/providers/${provider}`, params, (input) => {
+      const data = object(input);
+      const sources = this.parseSources(data.sources);
+      const status = text(data.status, 64) ?? 'unknown';
+      if (!sources.length && ['error', 'timeout'].includes(status.toLowerCase())) {
+        throw new ApiError(503, 'TOKO_UPSTREAM_UNAVAILABLE', 'Uma fonte de vídeo do Toko não respondeu agora. Tente novamente em instantes.');
+      }
+      return { sources, providerStatus: [{ provider, status }] };
+    }, 30, '', refresh);
+  }
+
+  torrents(anilistId: number, episode: number, titles?: string[]): Promise<TokoTorrent[]> {
+    const params = this.episodeQuery(anilistId, episode, titles);
+    return this.json('/api/v3/toko/torrent', params, (input) => list(object(input).sources, 2_000).flatMap((item): TokoTorrent[] => {
+      const row = object(item);
+      const magnet = [text(row.magnetLink, 8_192), text(row.url, 8_192)].find(value => value && isMagnet(value));
+      if (!magnet) return [];
+      const amount = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+      return [{
+        magnet,
+        title: text(row.torrentTitle) ?? text(row.title) ?? 'Torrent sem nome',
+        providerName: text(row.providerName, 150) ?? text(row.source, 150) ?? '',
+        providerKey: text(row.providerKey, 150) ?? '',
+        size: text(row.fileSize, 40), quality: text(row.quality, 50),
+        seeders: amount(row.seeders), leechers: amount(row.leechers),
+        language: text(row.audioLanguage, 16) ?? text(row.language, 64),
+      }];
+    }), 300);
+  }
+
+  streams(anilistId: number, episode: number, titles?: string[], refresh = false): Promise<TokoStreamResponse> {
+    const params = this.episodeQuery(anilistId, episode, titles);
+    // The verified API supports these bounded runner controls, but no provider filter.
+    params.set('maxConcurrency', '2');
     return this.json('/api/v3/toko/stream', params, (input) => {
       const data = object(input);
-      const sources = list(data.sources, 2_000).map((item): TokoStream => {
-        const row = object(item);
-        const url = text(row.url, 8_192);
-        const type = text(row.type, 30);
-        if (!url || !type) return invalid();
-        const headers = responseHeaders(row.headers);
-        return {
-          url, type,
-          providerKey: text(row.providerKey, 150) ?? '',
-          providerName: text(row.providerName, 150) ?? text(row.source, 150) ?? '',
-          quality: text(row.quality, 50),
-          audioLanguage: text(row.audioLanguage, 64),
-          requiresHeaders: Object.keys(headers).length > 0,
-          ...(Object.keys(headers).length ? { headers } : {}),
-          subtitles: (row.subtitles === undefined ? [] : list(row.subtitles, 100)).map((track) => {
-            const subtitle = object(track);
-            const subtitleUrl = text(subtitle.url, 8_192) ?? text(subtitle.file, 8_192);
-            if (!subtitleUrl) return invalid();
-            return {
-              url: subtitleUrl,
-              label: text(subtitle.label, 100) ?? 'Legenda sem identificação',
-              language: text(subtitle.language, 64) ?? 'und',
-              ...(subtitle.format !== undefined ? { format: text(subtitle.format, 30) ?? 'unsupported' } : {}),
-              default: subtitle.default === true,
-              ...(subtitle.headers ? { headers: responseHeaders(subtitle.headers) } : {}),
-            };
-          }),
-        };
-      });
+      const sources = this.parseSources(data.sources);
       const providerStatus = (data.providerStatus === undefined ? [] : list(data.providerStatus, 500)).map((item) => {
         const row = object(item);
         return { provider: text(row.provider) ?? text(row.providerName) ?? 'toko', status: text(row.status, 64) ?? 'unknown' };
@@ -356,7 +437,7 @@ export class TokoHttpClient {
     const result = await this.json(`/api/v3/toko/${kind}/chapters`, this.query(anilistId, titles), (input) => {
       const data = object(input);
       const chapterCount = count(this.apiMode === 'extension-host' ? data.count ?? data.chapterCount : data.chapterCount);
-      const chapters = list(data.chapters).map((item): TokoChapter => {
+      const chapters = list(data.chapters, 40_000).map((item): TokoChapter => {
         const row = object(item);
         const chapterKey = text(row.chapterKey, 4_096);
         const provider = text(row.provider, 150);
@@ -375,8 +456,9 @@ export class TokoHttpClient {
         return { provider, status, error: text(item.error, 500) };
       });
       return { chapters, chapterCount, partial: data.partial === true, providerStatus };
-    }, 120);
-    const permitted = result.chapters.filter(chapter => chapter.provider === permittedProvider);
+    // Long series listed by many sources are several megabytes of chapter rows.
+    }, 120, '', false, 12_000_000);
+    const permitted = result.chapters.filter(chapter => baseProvider(chapter.provider) === permittedProvider);
     // A chapter request must refer to a key actually issued by this provider's
     // listing, so this interface cannot turn a caller-supplied URL into a fetch.
     const now = Date.now();
@@ -421,7 +503,8 @@ export class TokoHttpClient {
   novelContent(chapterKey: string, provider: string, anilistId?: number): Promise<TokoNovelContent> {
     return this.json('/api/v3/toko/novel/content', this.chapterQuery('novel', chapterKey, provider, anilistId), (input) => {
       const data = object(input);
-      if (data.provider !== undefined && data.provider !== null && data.provider !== provider && !(this.apiMode === 'extension-host' && data.provider === this.namespace)) return invalid();
+      if (data.provider !== undefined && data.provider !== null && !(typeof data.provider === 'string' && baseProvider(data.provider) === provider)
+        && !(this.apiMode === 'extension-host' && data.provider === this.namespace)) return invalid();
       return {
         title: text(data.title), provider,
         paragraphs: list(data.paragraphs, 10_000).map((item) => {

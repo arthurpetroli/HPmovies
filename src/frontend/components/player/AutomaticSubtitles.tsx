@@ -4,7 +4,9 @@ import type { StreamSubtitle } from '../../../shared/providers';
 import { automaticSubtitleService } from '../../services/automaticSubtitles';
 
 export function AutomaticSubtitles({ tracks, selectedTrackId, onReady }: { tracks: StreamSubtitle[]; selectedTrackId?: string; onReady: (track: StreamSubtitle) => void }) {
-  const candidates = tracks.filter(track => track.translationToken);
+  // English uses the fast local model, so it is the suggested origin.
+  const candidates = tracks.filter(track => track.translationToken)
+    .sort((left, right) => Number(!/^en\b/i.test(left.language)) - Number(!/^en\b/i.test(right.language)));
   const [selection, setSelection] = useState<{ context?: string; id: string }>({ id: '' });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');

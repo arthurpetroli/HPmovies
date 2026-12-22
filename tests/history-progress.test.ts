@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WatchProgress } from '../src/frontend/services/library';
-import { historyWatchLocation, progressDisplayTitle, progressEpisodeLabel } from '../src/frontend/services/historyProgress';
+import { continueWatchingItems, historyWatchLocation, nextAiredEpisode, progressDisplayTitle, progressEpisodeLabel } from '../src/frontend/services/historyProgress';
 import { cinemaForEpisode, stremioWatchIdentity } from '../src/frontend/services/watchCinemaContext';
 
 const progress: WatchProgress = {
@@ -57,5 +57,32 @@ describe('history identity and navigation', () => {
     const location = historyWatchLocation({ ...progress, episodeId: 'tatakai:170000:7', anime });
     expect(location.to).toBe('/watch/tatakai%3A170000%3A7');
     expect(location.state).toMatchObject({ anime, resume: true });
+  });
+});
+
+describe('continue watching', () => {
+  const anime = { id: '1', title: 'Anime', poster: '/p.jpg', genres: [], format: 'TV', status: 'FINISHED', episodeCount: 12 };
+  const watched = (episode: number, completed: boolean, extra: Partial<WatchProgress> = {}): WatchProgress => ({
+    episodeId: `tatakai:1:${episode}`, title: 'Anime', anime, episodeNumber: episode, currentTime: 100, duration: 1400, updatedAt: episode, completed, ...extra,
+  });
+
+  it('offers only episodes the catalog shows as aired', () => {
+    expect(nextAiredEpisode(anime, 3)).toBe(4);
+    expect(nextAiredEpisode(anime, 12)).toBeUndefined();
+    expect(nextAiredEpisode({ ...anime, status: 'RELEASING', airedEpisodes: 3 }, 3)).toBeUndefined();
+    expect(nextAiredEpisode({ ...anime, status: 'RELEASING', airedEpisodes: 4 }, 3)).toBe(4);
+    expect(nextAiredEpisode({ ...anime, status: 'RELEASING' }, 3)).toBeUndefined();
+    expect(nextAiredEpisode(anime, 3.5)).toBeUndefined();
+  });
+
+  it('shows one card per work and moves to the next episode after finishing', () => {
+    expect(continueWatchingItems([watched(3, false), watched(2, false)])).toEqual([{ progress: watched(3, false) }]);
+    expect(continueWatchingItems([watched(3, true), watched(2, false)])).toEqual([{ progress: watched(3, true), anime, next: 4 }]);
+    expect(continueWatchingItems([watched(12, true)])).toEqual([]);
+    // A card just opened (no time yet) does not hide what was really being watched.
+    expect(continueWatchingItems([watched(5, false, { currentTime: 0 }), watched(4, false)])).toEqual([{ progress: watched(4, false) }]);
+    const releasing = { ...anime, status: 'RELEASING', airedEpisodes: 3 };
+    expect(continueWatchingItems([watched(3, true, { anime: releasing })])).toEqual([]);
+    expect(continueWatchingItems([watched(3, true, { anime: releasing })], [{ ...releasing, airedEpisodes: 4 }])[0].next).toBe(4);
   });
 });

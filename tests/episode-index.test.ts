@@ -62,6 +62,13 @@ describe('real source episode indexing', () => {
     expect(await createEpisodeIndexResolver({ fetcher })(params())).toEqual({ provider: null, episodeCount: 0, episodes: [] });
   });
 
+  it('accepts the current upstream shape, which no longer echoes the identifier', async () => {
+    const data: Record<string, unknown> = { ...page(1) };
+    delete data.id;
+    const resolve = createEpisodeIndexResolver({ fetcher: async () => json(data) });
+    expect(await resolve(params())).toMatchObject({ provider: 'nebula', episodeCount: 2 });
+  });
+
   it('refuses mismatched identities, excessive pages, invalid rows, HTML and changed pagination', async () => {
     for (const data of [{ ...page(1), id: 20 }, { ...page(1), totalPages: 51 }, { ...page(1), episodes: [{ number: 0 }] }, { ...page(1), totalResults: 5001 }]) {
       const resolve = createEpisodeIndexResolver({ fetcher: async () => json(data) });

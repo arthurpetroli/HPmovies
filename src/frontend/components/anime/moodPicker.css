@@ -1,0 +1,59 @@
+/* Sorteio por clima: a arte do anime sorteado ilumina o painel. */
+.mood-picker {
+  position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: center; gap: 36px;
+  margin-bottom: clamp(40px, 4.6vw, 64px); padding: clamp(24px, 3vw, 40px); overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r-xl); background: linear-gradient(135deg, var(--ink-3), var(--ink-2) 60%);
+}
+.mood-backdrop { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .3; animation: fade-in .6s var(--ease) both; }
+.mood-picker::after { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, rgb(13 18 26 / .96) 28%, rgb(13 18 26 / .72) 65%, rgb(13 18 26 / .86)); }
+.mood-intro h2 { font-family: var(--font-display); font-size: clamp(1.6rem, 1.2rem + 1.3vw, 2.3rem); font-weight: 700; letter-spacing: -.035em; line-height: 1.08; text-wrap: balance; }
+.mood-intro > p { max-width: 42ch; margin-top: 12px; color: var(--text-2); font-size: 15px; line-height: 1.65; }
+.mood-options { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.mood-options button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line-2); border-radius: 999px; background: rgb(255 255 255 / .05); color: var(--text); font-size: 14px; font-weight: 600; }
+.mood-options button > svg { color: var(--text-3); transition: color .2s var(--ease), transform .3s var(--ease); }
+.mood-options button:hover { border-color: var(--line-3); background: rgb(255 255 255 / .1); }
+.mood-options button:hover > svg { transform: rotate(-8deg) scale(1.1); }
+.mood-options button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.mood-options button[aria-pressed='true'] > svg { color: var(--accent-ink); }
+.mood-intro, .mood-result { min-width: 0; }
+.mood-result { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 270px; align-items: center; }
+.mood-pick { display: grid; grid-template-columns: 172px minmax(0, 1fr); align-items: center; gap: 24px; animation: mood-reveal .55s var(--ease) both; }
+.mood-pick-poster { display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--line-2), 0 26px 46px -22px #000; }
+.mood-pick-poster:hover { transform: translateY(-4px) rotate(-1deg); }
+.mood-pick-poster img { width: 100%; height: 100%; object-fit: cover; }
+.mood-pick-copy h3 { font-family: var(--font-display); font-size: clamp(1.25rem, 1rem + .8vw, 1.65rem); font-weight: 700; letter-spacing: -.03em; line-height: 1.15; text-wrap: balance; }
+.mood-pick-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; color: var(--text-2); font-size: 13.5px; }
+.mood-pick-score { display: inline-flex; align-items: center; gap: 5px; color: var(--warm); font-weight: 700; }
+.mood-pick-synopsis { display: -webkit-box; margin-top: 12px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--text-2); font-size: 14px; line-height: 1.7; }
+.mood-pick-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.mood-pick-save { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line-2); border-radius: 50%; background: rgb(255 255 255 / .06); color: var(--text); }
+.mood-pick-save[aria-pressed='true'] { border-color: var(--accent-line); background: var(--accent-wash); color: var(--accent); }
+/* Antes do sorteio: três capas em leque que se embaralham enquanto o catálogo responde. */
+.mood-deck { position: relative; display: grid; justify-items: center; align-content: end; height: 270px; }
+.mood-deck img { position: absolute; top: 8px; width: 140px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--line-2), 0 24px 40px -22px #000; transition: transform .5s var(--ease); }
+.mood-deck img:nth-of-type(1) { transform: translateX(-84px) rotate(-10deg); opacity: .65; }
+.mood-deck img:nth-of-type(2) { transform: translateX(84px) rotate(10deg); opacity: .65; }
+.mood-deck img:nth-of-type(3) { z-index: 1; transform: translateY(-4px); }
+.mood-deck p { position: relative; z-index: 2; margin-bottom: 0; padding: 6px 14px; border-radius: 999px; background: rgb(8 11 17 / .82); color: var(--text-2); font-size: 13.5px; font-weight: 600; text-align: center; }
+.mood-deck[data-shuffling='true'] img { animation: mood-shuffle .9s var(--ease) infinite; }
+.mood-deck[data-shuffling='true'] img:nth-of-type(2) { animation-delay: .3s; }
+.mood-deck[data-shuffling='true'] img:nth-of-type(3) { animation-delay: .6s; }
+@keyframes mood-shuffle { 40% { transform: translateY(-18px) rotate(3deg); opacity: 1; } }
+@keyframes mood-reveal { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (max-width: 1180px) {
+  .mood-picker { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .mood-picker::after { background: linear-gradient(180deg, rgb(13 18 26 / .93), rgb(13 18 26 / .82)); }
+}
+@media (max-width: 560px) {
+  .mood-picker { padding: 22px 18px; }
+  .mood-options { flex-wrap: nowrap; margin-inline: -18px; padding: 2px 18px; overflow-x: auto; scrollbar-width: none; }
+  .mood-options button { flex-shrink: 0; padding: 0 14px; }
+  .mood-pick { grid-template-columns: 96px minmax(0, 1fr); align-items: start; gap: 16px; }
+  .mood-pick-copy { display: contents; }
+  .mood-pick-copy h3 { align-self: center; }
+  .mood-pick-copy > :not(h3) { grid-column: 1 / -1; }
+  .mood-pick-meta { margin-top: -4px; }
+  .mood-pick-synopsis { margin-top: -6px; }
+  .mood-pick-actions { margin-top: 0; }
+  .mood-deck img { width: 118px; }
+}

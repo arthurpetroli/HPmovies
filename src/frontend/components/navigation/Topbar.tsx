@@ -4,10 +4,9 @@ import { SearchBar } from '../search/SearchBar';
 import { BrandMark } from '../ui/Brand';
 
 /** A busca flutua sobre a arte, sem uma barra fixa; o cabeçalho ganha vidro depois de rolar. */
-export function Topbar({ searchRequest = 0 }: { searchRequest?: number }) {
+export function Topbar() {
   const search = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(() => window.scrollY > 16);
-  useEffect(() => { if (searchRequest) search.current?.querySelector('input')?.focus(); }, [searchRequest]);
   useEffect(() => {
     let frame = 0;
     const update = () => { frame = 0; setScrolled(window.scrollY > 16); };

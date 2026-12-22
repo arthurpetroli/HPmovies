@@ -2,7 +2,39 @@
 
 Este documento descreve o sistema visual vigente e o histórico das decisões.
 A seção "Redesign de 23/11/2026" substitui as direções anteriores (Crunchyroll,
-27/10, e Miruro, 28/10), que ficam registradas ao final apenas como contexto.
+27/10, e Miruro, 28/10), que ficam registradas ao final apenas como contexto. A
+"Repaginada de 22/12/2026" mantém essa identidade e muda o conteúdo da página
+inicial e da navegação.
+
+## Repaginada de 22/12/2026
+
+Referências: Crunchyroll (inacessível: HTTP 403 do Cloudflare, sem contorno) e
+[Miruro](https://miruro.cx/) (só o esqueleto em HTML; serviu a ideia do botão que
+leva direto ao próximo episódio). Nada de marca, arte ou código alheio.
+
+**Retirado por repetir outro caminho:** no menu, Início (o logo leva ao início),
+Buscar (a busca fica no topo), Em alta, Novidades e Histórico (são filtros de
+Explorar e uma aba de Minha lista). Na página inicial, as abas Para você /
+Populares / …, as três fileiras por gênero (repetiam os mesmos pôsteres) e o
+bloco final com o player de demonstração. Em Explorar, o segundo campo de busca
+e o atalho para as fontes.
+
+**Novo:**
+
+- **Hoje no ar** (`TodayStrip`): as estreias do dia numa linha do tempo, com a
+  marca "Agora", há quanto tempo foi ao ar ou em quanto tempo estreia. Estreado
+  abre o episódio; futuro abre os detalhes. Horário de Brasília. É o elemento
+  novo de maior destaque.
+- **Top 10** em "Em alta agora", com numerais grandes em Bricolage.
+- **Não sabe o que assistir?** (`MoodPicker`): sete climas; sorteia um título
+  popular do gênero que não esteja na lista nem no histórico.
+- **Continue de onde parou:** um cartão por obra; depois de um episódio
+  concluído, oferece o próximo (só quando o catálogo mostra que ele já foi ao
+  ar). O destaque diz "Continuar episódio N" ou "Assistir episódio N".
+- **Sinopses em português:** traduzidas pelo Argos local (`/api/translate/synopsis`),
+  frase a frase, preservando o título da obra. Sem o tradutor, fica o texto do
+  catálogo. Os detalhes avisam que é automática e oferecem "Ver original". A
+  tradução pode errar termos (ex.: "party" como "festa").
 
 ## Redesign de 23/11/2026
 
@@ -75,10 +107,13 @@ inline antigas seguem a marca. O texto mínimo é 12 px; o corpo usa 14–16 px.
   conforme "Menu lateral expandido"). O item ativo ganha fundo menta e um marcador
   luminoso. Dicas de ferramenta aparecem em foco e hover. A busca é uma pílula de
   vidro no topo, com atalho `/`, que ganha uma faixa de vidro após rolar.
-- **Celular (≤ 900 px):** barra inferior com Início, Explorar, Buscar, Minha lista
-  e Menu. "Menu" abre uma gaveta com todos os destinos, Fontes e Configurações.
-  Escape, a cortina e os links fecham a gaveta; com um diálogo aberto, Escape
-  fecha apenas o diálogo. O cabeçalho mostra a marca e a busca.
+- **Destinos:** Explorar, Filmes e séries, Agenda, Minha lista, Mangás e Light
+  novels (e Adulto, se ativado). O logo leva ao início; a busca fica no topo e,
+  nas páginas de resultado, mostra o que foi buscado e mantém os filtros.
+- **Celular (≤ 900 px):** barra inferior com Explorar, Filmes, Agenda, Minha
+  lista e Menu. "Menu" abre uma gaveta com todos os destinos, Fontes e
+  Configurações. Escape, a cortina e os links fecham a gaveta; com um diálogo
+  aberto, Escape fecha apenas o diálogo. O cabeçalho mostra a marca e a busca.
 
 ### Destaque, cartões e fileiras
 
@@ -114,7 +149,8 @@ inline antigas seguem a marca. O texto mínimo é 12 px; o corpo usa 14–16 px.
 | Dock, barra inferior, gaveta, busca flutuante, configurações | `src/frontend/components/navigation/navigationRail.css` |
 | Destaque | `src/frontend/components/anime/animeHero.css` |
 | Cartões e prévia | `src/frontend/components/anime/AnimeCard.css` |
-| Início (abas, gêneros, destaque editorial, atalhos de leitura) | `src/frontend/discover.css` |
+| Início (Top 10, gêneros, destaque editorial, atalhos de leitura) | `src/frontend/discover.css` |
+| Hoje no ar e sorteio por clima | `components/anime/todayStrip.css`, `components/anime/moodPicker.css` |
 | Detalhes do anime e episódios | `animeDetails.css`, `components/anime/animeEpisodes.css` |
 | Player e lista de episódios | `watch.css`, `components/player/*.css` |
 | Agenda, mangás, light novels | `schedule.css`, `manga.css`, `pages/novel.css` |

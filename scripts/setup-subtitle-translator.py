@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import urllib.request
 import venv
 import zipfile
@@ -17,12 +18,15 @@ MODEL_URL = f"https://argos-net.com/v1/{MODEL}.argosmodel"
 
 
 def main():
+    # Windows consoles and pipes default to a code page without "→".
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ROOT.mkdir(parents=True, exist_ok=True)
     environment = ROOT / "venv"
-    if not (environment / "bin/python").exists():
+    python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if not python.exists():
         venv.EnvBuilder(with_pip=True).create(environment)
     subprocess.run([
-        str(environment / "bin/python"), "-m", "pip", "install",
+        str(python), "-m", "pip", "install",
         "ctranslate2==4.8.4", "sentencepiece==0.2.2",
     ], check=True)
     archive = ROOT / f"{MODEL}.argosmodel"
@@ -63,7 +67,7 @@ def main():
                     shutil.copyfileobj(original, output)
     print(f"Modelo EN→PT-BR instalado em {destination / MODEL}.")
     print("O README.md do modelo preserva a atribuição e a licença CC BY 4.0.")
-    print(f"Inicie com: {environment / 'bin/python'} scripts/subtitle-translator.py")
+    print(f"Inicie com npm run dev ou: {python} scripts/subtitle-translator.py")
 
 
 if __name__ == "__main__":

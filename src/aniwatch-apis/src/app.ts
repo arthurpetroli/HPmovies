@@ -26,6 +26,7 @@ import { NovelRegistry, validateNovelProvider, validateReadingNovelId, validateR
 import { WuxiaWorldSiteProvider } from './providers/wuxiaworldsite-novels.js';
 import { streamMediaGateway } from './providers/stream-media.js';
 import { AutomaticSubtitleJobs } from './providers/automatic-subtitle-jobs.js';
+import { SynopsisTranslator } from './providers/synopsis-translation.js';
 import { IntroSkipProvider } from './providers/intro-skips.js';
 import type { CinemaProvider } from '../../shared/cinema.js';
 import { CinemetaProvider, cinemaQuery, validateCinemaId, validateCinemaType } from './providers/cinemeta.js';
@@ -49,6 +50,7 @@ interface AppOptions {
   registry?: StreamingRegistry;
   content?: ContentRegistry;
   automaticSubtitles?: AutomaticSubtitleJobs;
+  synopsisTranslator?: SynopsisTranslator;
   introSkips?: IntroSkipProvider;
   mangaArchives?: MangaArchiveJobs;
   cinema?: CinemaProvider;
@@ -86,6 +88,8 @@ export function createApp(options: AppOptions = {}) {
     if (!match) throw new ApiError(400, 'INVALID_SUBTITLE', 'Faixa de legenda inválida.');
     return match[1] === 'streaming/media' ? (await streamMediaGateway.media(match[2])).bytes : (await registry.subtitles.file(match[2])).bytes;
   } });
+
+  const synopses = options.synopsisTranslator ?? new SynopsisTranslator();
 
   const ordinaryHeaders = secureHeaders();
   const imageHeaders = secureHeaders({ crossOriginResourcePolicy: 'cross-origin' });
@@ -182,12 +186,22 @@ export function createApp(options: AppOptions = {}) {
     }
     return values.length === 1;
   }
+  function completePlayback(params: URLSearchParams): boolean {
+    const values = params.getAll('complete');
+    if (values.length > 1 || values.length === 1 && values[0] !== '1') {
+      throw new ApiError(400, 'INVALID_PLAYBACK_COMPLETE', 'Use complete=1 para aguardar todas as fontes.');
+    }
+    return values.length === 1;
+  }
   app.get('/api/streaming/episodes/:id', async (c) => {
     c.header('Cache-Control', 'no-store');
     const params = new URL(c.req.url).searchParams;
     const titles = titleHints(params);
     const id = c.req.param('id');
-    const playback = refreshPlayback(params) ? await streaming.playback(id, titles, true) : await streaming.playback(id, titles);
+    const refresh = refreshPlayback(params), complete = completePlayback(params);
+    // Follow-up for `pendingSources`: the same lookups, waiting for every source.
+    const playback = complete && streaming instanceof StreamingRegistry ? await streaming.playback(id, titles, refresh, true)
+      : refresh ? await streaming.playback(id, titles, true) : await streaming.playback(id, titles);
     return c.json({ data: await automaticSubtitles.offer(playback) });
   });
   for (const segment of ['intro', 'ending'] as const) app.get(`/api/streaming/episodes/:id/${segment}`, async c => {
@@ -219,10 +233,19 @@ export function createApp(options: AppOptions = {}) {
     return new Response(file.bytes as Uint8Array<ArrayBuffer>, { headers: { 'Content-Type': file.contentType, 'Cache-Control': file.cacheControl, 'X-Content-Type-Options': 'nosniff' } });
   });
 
+  /** Writes that use the local AI accept only this site's own pages. */
+  const foreignOrigin = (origin: string | undefined, url: string) => !!origin && origin !== new URL(url).origin && !runtimeConfig.allowedOrigins.includes(origin);
+  const invalidOrigin = { error: 'INVALID_ORIGIN', message: 'Origem da solicitação não permitida.' } as const;
+  app.use('/api/translate/*', bodyLimit({ maxSize: 32 * 1024, onError: c => c.json({ error: 'SYNOPSIS_TOO_LARGE', message: 'A sinopse excede o limite da tradução.' }, 413) }));
+  app.post('/api/translate/synopsis', async c => {
+    if (foreignOrigin(c.req.header('origin'), c.req.url)) return c.json(invalidOrigin, 403);
+    const body = c.req.header('content-type') === 'application/json' ? await c.req.json<{ text?: unknown; keep?: unknown }>().catch(() => null) : null;
+    const keep: unknown = body?.keep ?? [];
+    if (typeof body?.text !== 'string' || !Array.isArray(keep) || keep.length > 5 || !keep.every(title => typeof title === 'string' && title.length <= 200)) throw new ApiError(400, 'INVALID_SYNOPSIS_REQUEST', 'Envie o texto da sinopse.');
+    return c.json({ data: await synopses.translate(body.text, keep as string[]) });
+  });
   app.post('/api/subtitles/automatic/:token', c => {
-    const origin = c.req.header('origin');
-    const sameOrigin = origin === new URL(c.req.url).origin;
-    if (origin && !sameOrigin && !runtimeConfig.allowedOrigins.includes(origin)) return c.json({ error: 'INVALID_ORIGIN', message: 'Origem da solicitação não permitida.' }, 403);
+    if (foreignOrigin(c.req.header('origin'), c.req.url)) return c.json(invalidOrigin, 403);
     if (new URL(c.req.url).search || c.req.header('content-type') !== 'application/json') throw new ApiError(400, 'INVALID_SUBTITLE_REQUEST', 'Use a opção de tradução do player.');
     return c.json({ data: automaticSubtitles.start(c.req.param('token')) }, 202);
   });
@@ -244,6 +267,14 @@ export function createApp(options: AppOptions = {}) {
     const playback = refreshPlayback(params) ? await registry.resolve(id, Number(episode), source, titles, true)
       : await registry.resolve(id, Number(episode), source, titles);
     return c.json({ data: await automaticSubtitles.offer(playback) });
+  });
+  app.get('/api/content/anime/:id/episodes/:episode/torrents', async c => {
+    c.header('Cache-Control', 'no-store');
+    const id = validateWorkId(c.req.param('id')).slice('anilist:'.length);
+    const episode = c.req.param('episode');
+    if (!/^[1-9]\d{0,4}$/.test(episode)) throw new ApiError(400, 'INVALID_EPISODE', 'Episódio inválido.');
+    const titles = titleHints(new URL(c.req.url).searchParams);
+    return c.json({ data: await registry.torrents(id, Number(episode), titles) });
   });
   const stremioProvider = (params: URLSearchParams) => {
     if ([...params.keys()].some(key => key !== 'provider') || params.getAll('provider').length > 1) {

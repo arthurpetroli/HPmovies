@@ -10,6 +10,11 @@ export interface TokoConfig {
   allowedMediaHosts: string[];
   allowedStreamDomains?: string[];
   allowedRequestOrigins?: string[];
+  /**
+   * Accept the public HTTPS media hosts returned by the allowed providers, whose CDNs rotate.
+   * Private addresses, cookies, authentication and unverified media stay refused.
+   */
+  trustProviderMedia?: boolean;
 }
 
 export interface TatakaiConfig {
@@ -21,6 +26,7 @@ export interface TatakaiConfig {
   allowedMediaHosts?: string[];
   allowedStreamDomains?: string[];
   allowedRequestOrigins?: string[];
+  trustProviderMedia?: boolean;
   timeoutMs?: number;
   retries?: number;
 }
@@ -113,6 +119,7 @@ export function loadIntegrationsConfig(env: NodeJS.ProcessEnv = process.env): In
       allowedMediaHosts: mediaHosts(env.TOKO_ALLOWED_MEDIA_HOSTS),
       allowedStreamDomains: mediaHosts(env.TOKO_ALLOWED_STREAM_DOMAINS, 'TOKO_ALLOWED_STREAM_DOMAINS'),
       allowedRequestOrigins: requestOrigins(env.TOKO_ALLOWED_REQUEST_ORIGINS),
+      trustProviderMedia: boolean(env.TOKO_TRUST_PROVIDER_MEDIA, false, 'TOKO_TRUST_PROVIDER_MEDIA'),
     },
     tatakai: {
       enabled: boolean(env.TATAKAI_ENABLED, true, 'TATAKAI_ENABLED'),
@@ -123,6 +130,7 @@ export function loadIntegrationsConfig(env: NodeJS.ProcessEnv = process.env): In
       allowedMediaHosts: mediaHosts(env.TATAKAI_ALLOWED_MEDIA_HOSTS),
       allowedStreamDomains: mediaHosts(env.TATAKAI_ALLOWED_STREAM_DOMAINS, 'TATAKAI_ALLOWED_STREAM_DOMAINS'),
       allowedRequestOrigins: requestOrigins(env.TATAKAI_ALLOWED_REQUEST_ORIGINS),
+      trustProviderMedia: boolean(env.TATAKAI_TRUST_PROVIDER_MEDIA, false, 'TATAKAI_TRUST_PROVIDER_MEDIA'),
       timeoutMs: integer(env.TATAKAI_TIMEOUT_MS, 8000, 250, 60000, 'TATAKAI_TIMEOUT_MS'),
       retries: integer(env.TATAKAI_RETRIES, 0, 0, 2, 'TATAKAI_RETRIES'),
     },

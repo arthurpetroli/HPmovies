@@ -4,6 +4,8 @@ import { Bookmark, Check, ChevronLeft, ChevronRight, Flame, Play, Star } from 'l
 import { Link } from 'react-router-dom';
 import type { CatalogAnime } from '../../../shared/providers';
 import { libraryService, useLibrary } from '../../services/library';
+import { animeEpisodeNumber, nextAiredEpisode } from '../../services/historyProgress';
+import { useSynopsis } from '../../services/synopsis';
 import { genreLabel } from '../filters/genreLabels';
 import { AnimeWatchLink } from './AnimeWatchLink';
 import './animeHero.css';
@@ -49,8 +51,14 @@ function HeroArtwork({ anime }: { anime: CatalogAnime }) {
 }
 
 export function AnimeHero({ anime, index = 0, total = 1, onSelect, items, badge = 'Em destaque' }: { anime: CatalogAnime; index?: number; total?: number; onSelect?: (index: number) => void; items?: CatalogAnime[]; badge?: string }) {
-  const { list } = useLibrary();
+  const { list, history } = useLibrary();
   const saved = list.some((entry) => entry.anime.id === anime.id);
+  // O botão principal diz o que vai acontecer: continuar, seguir para o próximo ou começar.
+  const progress = history.find(item => item.anime?.id === anime.id && (item.completed || item.currentTime > 0));
+  const episode = progress && animeEpisodeNumber(progress);
+  const next = progress?.completed && episode !== undefined ? nextAiredEpisode(anime, episode) : undefined;
+  const watchLabel = next !== undefined ? `Assistir episódio ${next}` : progress && !progress.completed && episode !== undefined ? `Continuar episódio ${episode}` : 'Assistir agora';
+  const synopsis = useSynopsis(anime.description, anime.title);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   const endTouch = (event: TouchEvent) => {
@@ -86,12 +94,12 @@ export function AnimeHero({ anime, index = 0, total = 1, onSelect, items, badge 
               {anime.format && <span>{formatLabels[anime.format] || anime.format.replaceAll('_', ' ')}</span>}
               {anime.episodeCount != null && <span>{anime.episodeCount} {anime.episodeCount === 1 ? 'episódio' : 'episódios'}</span>}
             </div>
-            {anime.description && <p className="discover-hero__description">{anime.description}</p>}
+            {synopsis.text && <p className="discover-hero__description">{synopsis.text}</p>}
           </div>
         </div>
         {anime.genres.length > 0 && <div className="discover-hero__genres" aria-label="Gêneros">{anime.genres.slice(0, 3).map((genre) => <Link key={genre} to={`/explore?genre=${encodeURIComponent(genre)}`}>{genreLabel(genre)}</Link>)}</div>}
         <div className="discover-hero__actions">
-          <AnimeWatchLink anime={anime} className="button-primary discover-hero__primary"><Play size={18} fill="currentColor" aria-hidden="true" />Assistir agora</AnimeWatchLink>
+          <AnimeWatchLink anime={anime} episodeNumber={next} className="button-primary discover-hero__primary"><Play size={18} fill="currentColor" aria-hidden="true" />{watchLabel}</AnimeWatchLink>
           <button
             className={`discover-hero__save${saved ? ' is-saved' : ''}`}
             onClick={() => libraryService.toggle(anime)}

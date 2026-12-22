@@ -1,4 +1,4 @@
-/* Início: luz ambiente, abas de descoberta, trilhas de gênero e destaque editorial. */
+/* Início: luz ambiente, Top 10, trilhas de gênero e destaque editorial. */
 .home-page { position: relative; isolation: isolate; }
 .home-ambient {
   position: absolute; z-index: -1; top: 0; right: 0; left: calc(-1 * var(--nav-w)); height: 1100px; pointer-events: none;
@@ -7,12 +7,17 @@
   animation: ambient-in 1.2s var(--ease) both;
 }
 @keyframes ambient-in { from { opacity: 0; } to { opacity: .5; } }
-.home-page .page-body { position: relative; margin-top: -22px; padding-top: 0; padding-bottom: 88px; }
+.home-page .page-body { position: relative; padding-top: 8px; padding-bottom: 56px; }
 
-.discover-navigation { display: flex; align-items: center; gap: 8px; margin: 0 -4px 44px; padding: 4px; overflow-x: auto; }
-.discover-navigation a { display: inline-flex; align-items: center; flex-shrink: 0; min-height: 42px; padding: 0 20px; border: 1px solid var(--line-2); border-radius: 999px; background: rgb(255 255 255 / .045); color: var(--text-2); font-size: 14px; font-weight: 600; white-space: nowrap; }
-.discover-navigation a:hover { border-color: var(--line-3); background: rgb(255 255 255 / .1); color: var(--text); }
-.discover-navigation a[aria-current] { border-color: transparent; background: var(--text); color: var(--ink-1); }
+/* Top 10: o número grande divide o espaço com a capa e encosta na base dela. */
+.anime-carousel > .top-ten-item { position: relative; display: grid; grid-template-columns: 36% 64%; flex: 0 0 calc((100% - 28px - 54px) / 4.4); align-items: start; min-width: 0; scroll-snap-align: start; }
+.top-ten-item > .anime-card { z-index: 1; min-width: 0; }
+.top-ten-number {
+  display: flex; align-items: flex-end; justify-content: flex-end; aspect-ratio: 36 / 96; margin-right: -10px;
+  background: linear-gradient(180deg, #f3fffb 48%, var(--accent) 74%, rgb(88 224 188 / .35) 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  font-family: var(--font-display); font-size: clamp(132px, 13.6vw, 204px); font-weight: 800; letter-spacing: -.08em; line-height: .76; font-variant-numeric: tabular-nums; user-select: none;
+}
+.top-ten-item[data-double] > .top-ten-number { font-size: clamp(100px, 10vw, 150px); letter-spacing: -.13em; }
 
 /* Trilhas de gênero: a própria arte dos títulos dá cor ao tema. */
 .home-page .genre-section { margin-block: 0 clamp(44px, 5vw, 68px); }
@@ -83,10 +88,17 @@
   .editorial-feature-copy { max-width: min(600px, 64%); }
   .page-shell .format-discovery { grid-template-columns: 1fr; }
 }
+@media (max-width: 1280px) {
+  .anime-carousel > .top-ten-item { flex-basis: calc((100% - 28px - 36px) / 3.4); }
+}
+@media (max-width: 1100px) {
+  .anime-carousel > .top-ten-item { flex-basis: calc((100% - 28px - 18px) / 2.8); }
+}
 @media (max-width: 760px) {
   .home-ambient { left: 0; height: 760px; filter: blur(54px) saturate(1.4); }
-  .home-page .page-body { margin-top: 8px; padding-bottom: 56px; }
-  .discover-navigation { margin-right: calc(-1 * var(--content-gutter)); padding-right: var(--content-gutter); margin-bottom: 34px; }
+  .home-page .page-body { padding-top: 16px; padding-bottom: 40px; }
+  .anime-carousel > .top-ten-item { flex-basis: clamp(212px, 62vw, 280px); }
+  .top-ten-number { font-size: clamp(118px, 36vw, 160px); }
   .genre-tile { flex-basis: 152px; padding: 14px; font-size: 17px; }
   .genre-discovery { margin-right: calc(-1 * var(--content-gutter)); padding-right: var(--content-gutter); }
   .editorial-feature { display: block; min-height: 0; }

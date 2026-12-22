@@ -49,8 +49,10 @@ test('anime discovery, filters, details and persistent unified library', async (
   await page.getByRole('combobox', { name: 'Temporada', exact: true }).selectOption('FALL');
   if (mobile) await page.getByRole('button', { name: 'Mostrar animes' }).click();
   await expect(page).toHaveURL(/season=FALL/);
-  await page.getByRole('searchbox', { name: 'Pesquisar no catálogo' }).fill('inexistente');
-  await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+  const search = page.getByRole('combobox', { name: 'Buscar animes', exact: true });
+  await search.fill('inexistente');
+  await search.press('Enter');
+  await expect(page).toHaveURL(/season=FALL.*q=inexistente/);
   await expect(page.getByRole('heading', { name: 'Nenhum anime por aqui' })).toBeVisible();
   await page.goto('/anime/1');
   await expect(page.getByRole('heading', { name: 'Personagem de teste' })).toBeVisible();

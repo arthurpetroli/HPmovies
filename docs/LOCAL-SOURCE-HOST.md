@@ -100,6 +100,7 @@ As rotas abaixo usam o prefixo `/api/v3/minha-fonte`:
 | `/providers` | — | `providers`, `count`, `byKind` |
 | `/providers/:name` | `anilistId`, `titles[]`, `episode` | `sources`, diagnóstico do provedor |
 | `/stream` ou `/sources` | `anilistId`, `titles[]`, `episode`, `stream=0` | `sources`, `providerStatus`, `count` |
+| `/torrent` | `anilistId`, `titles[]`, `episode` | `sources` com links `magnet:` |
 | `/manga/chapters` | `anilistId`, `malId`, `title`, `titles[]` | `chapters` com provedor e `chapterKey` |
 | `/manga/pages` | `chapterKey`, `provider`, `providerChapterId` | `pages` com URL e cabeçalhos necessários |
 | `/novel/chapters` | mesmos IDs/títulos, `provider`, `seriesId` | `chapters` com provedor e `chapterKey` |
@@ -107,7 +108,9 @@ As rotas abaixo usam o prefixo `/api/v3/minha-fonte`:
 
 Streaming usa SSE por padrão. `stream=0` pede JSON. `refresh=1` ignora o cache. Rotas de leitura sem método correspondente retornam `501`, preservando a distinção entre fonte incompatível e capítulo ausente. A rota de sondagem de URLs arbitrárias do upstream fica desabilitada no wrapper do HPmovies.
 
-Este host mantém os cabeçalhos fornecidos pelas fontes nas respostas; o backend HPmovies aplica sua validação de destinos e o acesso direto antes de expor os recursos ao player/leitor. Referer/Origin explicitamente permitidos usam tickets opacos emitidos para fontes já resolvidas. Hosts e origens precisam estar nas allowlists privadas; cookies, autenticação, redirecionamentos e destinos DNS privados são recusados. Não há parâmetro de URL arbitrária no transporte de mídia.
+Este host mantém os cabeçalhos fornecidos pelas fontes nas respostas; o backend HPmovies aplica sua validação de destinos e o acesso direto antes de expor os recursos ao player/leitor. Referer/Origin explicitamente permitidos usam tickets opacos emitidos para fontes já resolvidas. Por padrão, hosts e origens precisam estar nas allowlists privadas e redirecionamentos são recusados. Cookies, autenticação e destinos DNS privados são sempre recusados. Não há parâmetro de URL arbitrária no transporte de mídia.
+
+`TATAKAI_TRUST_PROVIDER_MEDIA=true` (ou `TOKO_TRUST_PROVIDER_MEDIA`) é uma opção explícita para fontes que trocam de CDN: aceita o host HTTPS público devolvido por um provedor permitido, segue até três redirecionamentos validados um a um e envia o Referer/Origin informado pela fonte. O IP continua sendo conferido e fixado, e a mídia continua sendo verificada antes de chegar ao player. A contrapartida é que um provedor comprometido pode fazer o backend baixar de qualquer servidor público; para voltar ao modo restrito, use `false`.
 
 ## Licença e verificação
 
@@ -115,13 +118,22 @@ O [aviso de origem](../src/aniwatch-apis/src/providers/tatakai-runtime/vendor/NO
 
 ## Pacote Toko usado neste ambiente
 
-A pedido do usuário, o artefato oficial [toko.kai 4.5.5](https://github.com/Snozxyx/Toko/releases/tag/toko-v4.5.5) foi instalado **somente em `.local/sources/toko-4.5.5/`**, fora do Git. Nenhum arquivo de sua fonte ou bundle é redistribuído pelo HPmovies; a licença MPL do host não se estende ao Toko atual. O pacote publicado mantém seu README e avisos originais.
+O artefato oficial [toko.kai 4.5.11](https://github.com/Snozxyx/Toko/releases/tag/toko-v4.5.11) está instalado **somente em `.local/sources/toko-4.5.11/`**, fora do Git. Nenhum arquivo de sua fonte ou bundle é redistribuído pelo HPmovies; a licença MPL do host não se estende ao Toko atual. O pacote publicado mantém seu README e avisos originais.
 
-- SHA-256 do arquivo `.kai`: `04ad5be6438591fc0ad6e4c904c45343562b7d4468433ecabe00f5525145f8a2`.
-- SHA-256 do `bundle.js` intacto: `2802a9497ccafa1b00998e78dc10275da328bd1bcb654937a5cf68984c0f808e`.
-- Configuração privada: `.local/sources/sources.json`; namespace `toko`, `browserMode: "disabled"`, `providers: ["nebula", "webtoons", "syosetu"]`, `mangaTimeoutMs: 55000`.
-- `.env` aponta ao registro e contém os hosts/origens exatos usados pelas respostas observadas. A configuração não é incluída no bundle frontend.
+- SHA-256 do arquivo `.kai`: `e03cc3edc9cf14a473539346eeaeb96d0e10d45ec3699f7c459c11552a4ce97b`.
+- SHA-256 do `bundle.js` intacto: `79c58de6f4c32b41eb05c7b6b12826ed8172490ca2a93655d4e09971afaae2f7`.
+- Configuração privada: `.local/sources/sources.json`; namespace `toko`, `browserMode: "disabled"`, `mangaTimeoutMs: 55000`. A lista anterior, com poucos provedores, ficou em `sources.4.5.11-minimo.json`.
+- `.env`: `TATAKAI_ALLOWED_PROVIDERS` repete a lista do registro e `TATAKAI_TRUST_PROVIDER_MEDIA=true`.
 
-Essas são três fontes do **próprio pacote original**, selecionadas para esta validação; a instalação não afirma que todos os outros provedores do Toko funcionam. A extensão permanece inalterada no disco; o host limita seus registros em memória. Não existe download de extensões ao executar `npm ci` ou `npm run dev`.
+Provedores registrados:
+
+| Tipo | Nomes |
+| --- | --- |
+| Vídeo | `nebula`, `anizone`, `moviebox` |
+| Torrent | `nyaa`, `animetosho`, `subplease`, `seadex`, `nekobt`, `aniliberty` |
+| Mangá | `mangadex`, `mangapill`, `mangakatana`, `weebcentral`, `nelomanga`, `comick`, `atsu`, `webtoons`, `demonicscans`, `mgeko`, `scansgg`, `leercapitulo`, `novelcool` |
+| Novel | `atsu-novel`, `syosetu`, `wuxiaworld`, `novelbuddy`, `readnovelfull`, `novelcool`, `novgo`, `relibrary`, `woopread`, `wuxiaworldsite` |
+
+Registrar um nome não garante que o provedor responda: sites mudam e alguns ficam indisponíveis. Ficaram de fora os provedores adultos, os que só entregam páginas incorporadas ou mídia cifrada (o player não as reproduz) e os franceses. A extensão permanece inalterada no disco; o host limita seus registros em memória. Não existe download de extensões ao executar `npm ci` ou `npm run dev`.
 
 Para reproduzir em outra máquina, obtenha essa release do autor, confira o SHA-256, extraia `manifest.json` e `bundle.js` localmente e registre os caminhos/hashes conforme o exemplo acima. Preserve os avisos da distribuição. Consulte [a validação real de conteúdo](REAL-CONTENT-VALIDATION.md) para os títulos e as limitações observadas.

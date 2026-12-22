@@ -19,6 +19,8 @@ describe('reading language preferences', () => {
     saveReadingLanguage('all'); expect(readReadingLanguage()).toBe('all');
     saveReadingLanguage('<script>'); expect(readReadingLanguage()).toBe('pt-BR');
     expect(contentLanguageLabel('pt-PT')).toBe('Português (Portugal)');
+    expect(contentLanguageLabel('es')).toBe('Espanhol');
+    expect(contentLanguageLabel('não informado')).toBe('não informado');
     expect(validReadingLanguage('fr')).toBe('fr');
   });
   it('never sends the UI all-languages marker to a provider and retains provider and title hints', () => {

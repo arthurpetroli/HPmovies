@@ -51,7 +51,6 @@ function RouteLoading() {
 
 function App() {
   const [navigationExpanded, setNavigationExpanded] = useState(false);
-  const [searchRequest, setSearchRequest] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const preferences = useWatchPreferences();
   useEffect(() => {
@@ -63,8 +62,8 @@ function App() {
     <BrowserRouter>
       <div className={`app-layout min-h-screen bg-[var(--background)] text-white${navigationExpanded ? ' navigation-expanded' : ''}${preferences.ambient ? '' : ' ambient-disabled'}`}>
         <ScrollReset />
-        <NavigationRail expanded={navigationExpanded} onToggle={() => setNavigationExpanded(value => !value)} onSearch={() => setSearchRequest(value => value + 1)} onSettings={() => setSettingsOpen(true)} />
-        <Topbar searchRequest={searchRequest} />
+        <NavigationRail expanded={navigationExpanded} onToggle={() => setNavigationExpanded(value => !value)} onSettings={() => setSettingsOpen(true)} />
+        <Topbar />
         {settingsOpen && <InterfaceSettings onClose={() => setSettingsOpen(false)} navigationExpanded={navigationExpanded} onToggleNavigation={() => setNavigationExpanded(value => !value)} />}
         <Suspense fallback={<RouteLoading />}>
         <Routes>

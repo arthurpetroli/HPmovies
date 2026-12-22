@@ -49,6 +49,21 @@ export function orderedPlaybackSources(playback: Playback): StreamSource[] {
     || Number(right.audioLanguage === 'ja') - Number(left.audioLanguage === 'ja'));
 }
 
+/** Add the sources that answered late without reordering or replacing what is already listed. */
+export function mergeLateSources(current: Playback, late: Playback): Playback {
+  const known = new Set(current.sources.map(source => source.url));
+  const generic = /^Episódio \d+(?:\.\d+)?$/.test(current.episode.title);
+  return { ...current,
+    sources: [...current.sources, ...late.sources.filter(source => !known.has(source.url))],
+    episode: { ...current.episode, ...(generic ? { title: late.episode.title } : {}), thumbnail: current.episode.thumbnail ?? late.episode.thumbnail },
+    audioLanguages: [...new Set([...current.audioLanguages, ...late.audioLanguages])],
+    previousEpisodeId: current.previousEpisodeId ?? late.previousEpisodeId,
+    nextEpisodeId: current.nextEpisodeId ?? late.nextEpisodeId,
+    diagnostics: late.diagnostics ?? current.diagnostics,
+    pendingSources: false,
+  };
+}
+
 export function hasValidIntro(intro: { start: number; end: number } | undefined, duration: number): intro is { start: number; end: number } {
   return Boolean(intro && Number.isFinite(duration) && duration > 0 && Number.isFinite(intro.start) && Number.isFinite(intro.end) && intro.start >= 0 && intro.end > intro.start && intro.end <= duration);
 }

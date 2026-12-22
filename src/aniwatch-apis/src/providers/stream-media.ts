@@ -5,7 +5,7 @@ import type { LookupAddress } from 'node:dns';
 import { MAX_SUBTITLE_BYTES, subtitleToVtt } from '../../../shared/subtitles.js';
 import { ApiError } from '../config/apiError.js';
 import type { TokoConfig } from '../config/integrations.js';
-import { permittedContentHeaders, permittedContentUrl, pinnedRequest, publicImageAddress } from './content-image.js';
+import { permittedContentHeaders, permittedContentUrl, pinnedRequest, publicImageAddress, trustedContentConfig } from './content-image.js';
 import type { ImageRequest, ImageResponse } from './content-image.js';
 
 type MediaKind = 'hls' | 'mp4' | 'subtitle' | 'segment' | 'key' | 'encrypted-segment';
@@ -56,7 +56,8 @@ export function permittedStreamUrl(source: string, config: TokoConfig): URL {
   try { url = new URL(source); } catch { throw denied(); }
   const domainAllowed = (config.allowedStreamDomains ?? []).some(domain => url.hostname === domain || url.hostname.endsWith(`.${domain}`));
   try {
-    return permittedContentUrl(source, domainAllowed ? { ...config, allowedMediaHosts: [...config.allowedMediaHosts, url.hostname] } : config);
+    return permittedContentUrl(source, domainAllowed ? { ...config, allowedMediaHosts: [...config.allowedMediaHosts, url.hostname] }
+      : trustedContentConfig(config, source));
   } catch (error) { throw mediaError(error); }
 }
 const isTransportStream = (bytes: Uint8Array): boolean => bytes.length >= 188 * 3 && bytes.length % 188 === 0
@@ -71,7 +72,8 @@ const isMp4 = (bytes: Uint8Array, fragment = false): boolean => {
 /** A browser user agent is never impersonated. Cookies and authentication headers are refused. */
 export function streamRequestHeaders(input: Record<string, string>, config: TokoConfig): Record<string, string> {
   const filtered = Object.fromEntries(Object.entries(input).filter(([key]) => key.toLowerCase() !== 'user-agent'));
-  try { return permittedContentHeaders(filtered, config); } catch (error) { throw mediaError(error); }
+  // A trusted provider's Referer/Origin is accepted; cookies and authentication never are.
+  try { return permittedContentHeaders(filtered, trustedContentConfig(config, '', filtered)); } catch (error) { throw mediaError(error); }
 }
 
 /** Only source results and descendants of a verified HLS playlist can issue these tickets. */
@@ -97,7 +99,7 @@ export class StreamMediaGateway {
     try { url = permittedStreamUrl(source, config); } catch (error) { throw mediaError(error); }
     const headers = streamRequestHeaders(inputHeaders, config);
     if (kind === 'encrypted-segment' && !encryption) throw denied();
-    const key = createHash('sha256').update(JSON.stringify([provider, url.href, kind, headers, config.allowedMediaHosts, config.allowedStreamDomains, config.allowedRequestOrigins,
+    const key = createHash('sha256').update(JSON.stringify([provider, url.href, kind, headers, config.allowedMediaHosts, config.allowedStreamDomains, config.allowedRequestOrigins, config.trustProviderMedia === true,
       encryption?.keyToken, encryption && Buffer.from(encryption.iv).toString('hex')])).digest('hex');
     const previous = this.sources.get(key); const remembered = previous && this.tickets.get(previous);
     if (previous && remembered && remembered.expiresAt > Date.now() + 30_000) return `/api/streaming/media/${previous}`;
@@ -144,7 +146,7 @@ export class StreamMediaGateway {
     const key = `${token}:${range ?? ''}`; const cached = this.cache.get(key);
     if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value);
     const existing = this.pending.get(key); if (existing) return existing;
-    if (this.pending.size >= 12) return Promise.reject(new ApiError(503, 'STREAM_MEDIA_BUSY', 'Há muitas mídias carregando. Tente novamente em instantes.'));
+    if (this.pending.size >= 24) return Promise.reject(new ApiError(503, 'STREAM_MEDIA_BUSY', 'Há muitas mídias carregando. Tente novamente em instantes.'));
     const task = this.load(ticket, range, signal).then(value => {
       const current = this.cache.get(key);
       if (current) { this.cacheBytes -= current.value.bytes.byteLength; this.cache.delete(key); }
@@ -172,7 +174,7 @@ export class StreamMediaGateway {
     const cached = this.probes.get(probeKey);
     if (cached && cached.expiresAt > Date.now()) return cached.error ? Promise.reject(cached.error) : Promise.resolve();
     const pending = this.pendingProbes.get(probeKey); if (pending) return pending;
-    if (this.pendingProbes.size >= 12) return Promise.reject(new ApiError(503, 'STREAM_MEDIA_BUSY', 'Há muitas fontes sendo verificadas. Tente novamente em instantes.'));
+    if (this.pendingProbes.size >= 24) return Promise.reject(new ApiError(503, 'STREAM_MEDIA_BUSY', 'Há muitas fontes sendo verificadas. Tente novamente em instantes.'));
     if (signal?.aborted) return Promise.reject(unavailable());
     const controller = new AbortController(); const abort = () => controller.abort();
     signal?.addEventListener('abort', abort, { once: true });
@@ -223,7 +225,7 @@ export class StreamMediaGateway {
     }
     throw unavailable();
   }
-  private playlist(text: string, ticket: Ticket): string {
+  private playlist(text: string, ticket: Ticket, base = ticket.source): string {
     if (!text.replace(/^\uFEFF/, '').startsWith('#EXTM3U') || text.length > 1_000_000 || /\0/.test(text)) throw unavailable();
     let nextIsManifest = false;
     let references = 0;
@@ -231,7 +233,7 @@ export class StreamMediaGateway {
     let sequence = 0n, sequenceSeen = false, segmentSeen = false;
     const descendant = (raw: string, kind: MediaKind, cipher?: SegmentEncryption): string => {
       if (++references > 4096 || !raw || raw.length > 8192 || /[\r\n\0]/.test(raw)) throw unavailable();
-      return this.issue(ticket.config, ticket.provider, new URL(raw, ticket.source).href, kind, ticket.headers, ticket.expiresAt, cipher);
+      return this.issue(ticket.config, ticket.provider, new URL(raw, base).href, kind, ticket.headers, ticket.expiresAt, cipher);
     };
     return text.split(/\r?\n/).map(line => {
       const value = line.trim();
@@ -285,12 +287,19 @@ export class StreamMediaGateway {
         if (controller.signal.aborted) reject(new Error('timeout'));
         else controller.signal.addEventListener('abort', () => reject(new Error('timeout')), { once: true });
       });
-      const url = permittedStreamUrl(ticket.source, ticket.config);
-      const records = await Promise.race([this.resolver(url.hostname), aborted]);
-      if (!records.length || records.length > 32 || records.some(row => !publicImageAddress(row.address) || row.family !== isIP(row.address))) throw denied();
-      const target = records.find(row => row.family === 4) ?? records[0];
-      response = await Promise.race([this.transport({ url, address: target.address, family: target.family as 4 | 6,
-        headers: { Accept: '*/*', 'Accept-Encoding': 'identity', 'User-Agent': 'HPmovies/2.0 (local media client)', ...ticket.headers, ...(range ? { Range: range } : {}) }, signal: controller.signal }), aborted]);
+      let url = permittedStreamUrl(ticket.source, ticket.config);
+      for (let hop = 0; ; hop++) {
+        const records = await Promise.race([this.resolver(url.hostname), aborted]);
+        if (!records.length || records.length > 32 || records.some(row => !publicImageAddress(row.address) || row.family !== isIP(row.address))) throw denied();
+        const target = records.find(row => row.family === 4) ?? records[0];
+        response = await Promise.race([this.transport({ url, address: target.address, family: target.family as 4 | 6,
+          headers: { Accept: '*/*', 'Accept-Encoding': 'identity', 'User-Agent': 'HPmovies/2.0 (local media client)', ...ticket.headers, ...(range ? { Range: range } : {}) }, signal: controller.signal }), aborted]);
+        // Trusted providers often redirect to a signed CDN address. Each hop is validated like the first.
+        const location = [301, 302, 303, 307, 308].includes(response.status) ? response.headers.get('location') : null;
+        if (!location || !ticket.config.trustProviderMedia || hop >= 3) break;
+        response.cancel();
+        url = permittedStreamUrl(new URL(location, url).href, ticket.config);
+      }
       const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
       const length = Number(response.headers.get('content-length') ?? 0);
       const explicitRange = range && /^bytes=(\d+)-(\d+)$/.exec(range);
@@ -335,7 +344,7 @@ export class StreamMediaGateway {
         if (!expected || bytes !== Number(expected[2]) - Number(expected[1]) + 1) throw unavailable();
       }
       if (ticket.kind === 'hls') {
-        result = new TextEncoder().encode(this.playlist(new TextDecoder('utf-8', { fatal: true }).decode(result), ticket));
+        result = new TextEncoder().encode(this.playlist(new TextDecoder('utf-8', { fatal: true }).decode(result), ticket, url.href));
         headers['Content-Type'] = 'application/vnd.apple.mpegurl';
       } else if (ticket.kind === 'subtitle') {
         const text = new TextDecoder('utf-8', { fatal: true }).decode(result);
