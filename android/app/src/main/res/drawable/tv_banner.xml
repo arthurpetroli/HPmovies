@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 320 x 180 TV launcher artwork with vector HPmovies lettering. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#0B0D0F" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#58E0BC" android:pathData="M37,64v52l44,-26zM26,64h7v52h-7z" />
+    <path android:fillColor="#F1F3F5" android:pathData="M98,73h5v14h13v-14h5v34h-5v-15h-13v15h-5zM129,73h14c15,0 15,21 0,21h-9v13h-5zM134,78v11h9c8,0 8,-11 0,-11zM151,83h4v3c4,-5 10,-4 13,0c5,-6 15,-4 15,4v17h-5v-16c0,-6 -8,-5 -8,1v15h-5v-16c0,-6 -9,-5 -9,1v15h-5zM200,82c17,0 17,26 0,26c-17,0 -17,-26 0,-26zM200,87c-10,0 -10,16 0,16c10,0 10,-16 0,-16zM214,83h5l7,18l7,-18h5l-10,24h-5zM242,83h5v24h-5zM242,74h5v5h-5zM263,82c9,0 13,8 11,15h-18c1,7 8,8 14,3l3,3c-9,9 -22,4 -22,-8c0,-7 5,-13 12,-13zM256,93h13c0,-9 -13,-9 -13,0zM292,83c5,0 8,1 11,4l-3,3c-5,-5 -13,-4 -13,0c0,5 17,0 17,10c0,10 -17,11 -23,3l3,-3c4,5 15,6 15,1c0,-5 -17,0 -17,-10c0,-5 4,-8 10,-8z" />
+</vector>

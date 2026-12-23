@@ -134,6 +134,11 @@ function createProductionRuntime(options = {}) {
       if (stopping) return;
       const server = own(await production.startProductionServer({ frontendRoot: path.join(root, 'dist/web') }));
       if (stopping) return;
+      if (options.startDiscovery) {
+        stage = 'busca na rede';
+        own(await options.startDiscovery(server));
+        if (stopping) return;
+      }
       logger.info(`[produção] HPmovies disponível em ${server.origin}`);
       return { origin: server.origin };
     } catch (error) {

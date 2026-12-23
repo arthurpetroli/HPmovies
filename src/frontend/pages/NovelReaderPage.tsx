@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { NovelChapter, NovelReadingResult, NovelTitle } from '../../shared/novel';
 import { CatalogError } from '../components/ui/CatalogState';
 import { useCatalogRequest } from '../hooks/useCatalogRequest';
+import { useEscapeToClose } from '../hooks/useEscapeToClose';
 import { novelService } from '../services/novels';
 import { novelLibrary, useNovelLibrary } from '../services/novelLibrary';
 import { sourceParams, sourceQuery, sourceSuffix, sourceTitles } from '../services/content';
@@ -39,6 +40,7 @@ function ReadingSession({ content, hints, detailsPath }: { content: ReadableCont
   const positionRef = useRef(initialPosition);
   const [position, setPosition] = useState(initialPosition);
   const [settings, setSettings] = useState(false);
+  useEscapeToClose(settings, () => setSettings(false));
   const { preferences, storageError } = useNovelLibrary();
   const save = useCallback((value: number) => {
     novelLibrary.saveProgress({ novel, chapterId: chapter.id, chapterTitle: chapter.title, position: value, paragraphCount: paragraphs.length });

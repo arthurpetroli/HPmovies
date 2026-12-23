@@ -1,5 +1,60 @@
 # Estado de desenvolvimento — 22/12/2026
 
+## Filmes e séries no celular e toque no vídeo — 22/12/2026
+
+No teste do usuário em um celular real, os animes tocaram, filmes e séries não, e o
+primeiro toque no vídeo já pausava.
+
+- O addon FMHY entrega a mídia em `127.0.0.1:7010`, que só existe no PC. A API passou a
+  publicá-la em `/api/streaming/media/local/…` (`providers/local-relay.ts`), só para
+  addons autorizados em loopback e só para o relay assinado deles.
+- O addon repete o `Content-Length` comprimido da CDN e envia o corpo descompactado: o
+  segmento inicial das fontes fMP4 chegava cortado, também no PC. O repasse pede
+  `Range: bytes=0-`, o que obriga o `fetch` do addon a não aceitar compressão.
+- O player abandona fontes com trechos vazios (menos de 376 bytes, 8 dos últimos 12) ou
+  que o navegador não decodifica (8 falhas sem nenhum trecho aceito). Antes o hls.js
+  pedia sem parar, estourava os 600 pedidos/min e derrubava a fonte seguinte.
+- No toque, com os controles escondidos, o primeiro toque só os mostra.
+
+Verificado: lint e tipos sem erros; unidade, 960 passaram, 1 ignorado e os mesmos 12
+falham por ambiente; produção, 16 passaram; desenvolvimento, 253 passaram, 6 ignorados e
+9 falharam: as 7 já conhecidas e 2 na compilação fria do servidor (`anime-episodes`,
+`novel-provider`), que passaram ao repetir. Pela rede local, em celular emulado: um
+filme pronto em 17 s e um episódio de série em 20 s, com os toques conferidos; anime
+continua tocando.
+
+Pendente: repetir no celular real e testar a TV; commit.
+
+## App no celular e na TV, sobre o front novo — 22/12/2026
+
+O app Android, o modo de rede local e a navegação por controle remoto de 29/10
+não tinham sido commitados e sumiram do projeto. Foram recuperados de objetos
+soltos do Git (cópia em `.local/recuperado-android-tv/`, fora do Git) e adaptados
+à repaginada. Uso em [ANDROID-TV.md](ANDROID-TV.md).
+
+- `npm run start:lan`: compila, atende na rede, responde à busca do app (UDP
+  39741), serve `/download/HPmovies.apk`, aceita a origem do Tailscale e impede a
+  suspensão do Windows.
+- TV: foco inicial em "Assistir", controles do player, teclas de mídia e layout
+  em 960×540.
+- WebView antigo (Fire OS): legado para Chrome 60+, `??`/`??=` rebaixados
+  (`experimental.enableNativePlugin: false` só no build), polyfills de `AbortSignal`
+  e alternativas de CSS. Não usar `postcss-preset-env` com
+  `color-functional-notation` e `preserve`: quebra o `background-clip: text`.
+- APK: o mesmo de 29/10 (`dist/apk/HPmovies.apk`), não precisa recompilar.
+
+Verificado: lint e tipos sem erros; unidade, 955 passaram, 1 ignorado e os mesmos
+12 falham por ambiente; navegador, 250 passaram, 6 ignorados e as mesmas 7 de
+antes falharam (uma oitava, o Esc nas configurações, foi corrigida e passou de
+novo); build de produção, 16 passaram e os 56 pacotes são ES2018. Rede real neste
+PC (`npm run start:lan`, descoberta, `/api/app-info`, download com hash igual) e
+app emulado no Edge (TV só com teclas, celular 412×915), com um episódio real
+tocando. **Não testado em TV ou celular reais**, nem pelo Tailscale (não
+instalado). A CSS de WebView antigo foi conferida só por emulação.
+
+Pendente: instalar no Fire Stick (no celular já está) e anotar a versão do WebView que
+o terminal mostrar; instalar o Tailscale (usuário).
+
 ## Repaginada do frontend — 22/12/2026
 
 Menu sem itens repetidos, "Hoje no ar", Top 10, sorteio por clima, próximo

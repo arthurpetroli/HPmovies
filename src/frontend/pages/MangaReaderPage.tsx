@@ -6,6 +6,7 @@ import type { ContentChapter } from '../../shared/content';
 import type { MangaChapter, MangaChapterPage, MangaChapterPages, MangaTitle } from '../../shared/manga';
 import { mangaDetailsPath, mangaProviderForId, mangaProviderLabel, mangaReaderPath } from '../../shared/mangaIdentity';
 import { useCatalogRequest } from '../hooks/useCatalogRequest';
+import { useEscapeToClose } from '../hooks/useEscapeToClose';
 import { mangaLanguageLabel, mangaService } from '../services/manga';
 import { mangaLibrary, useMangaLibrary } from '../services/mangaLibrary';
 import { MangaError } from '../components/manga/MangaState';
@@ -100,6 +101,8 @@ function MangaReader({ mangaId, chapterId, sourceHints }: { mangaId: string; cha
     };
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   }, [preferences.direction, count, step, goPage, fullscreen, openChapter, nextChapter, previousChapter]);
+  // Vale também com o foco num botão: o "Voltar" do app fecha os ajustes antes de sair.
+  useEscapeToClose(showSettings, () => setShowSettings(false));
   useEffect(() => {
     if (!data || !count || !ready || !loadedPages.has(current)) return;
     if (sourceHints !== undefined) sourceMangaProgress.save(mangaId, sourceQuery(new URLSearchParams(sourceHints)), { chapterId, page: current, pageCount: count });

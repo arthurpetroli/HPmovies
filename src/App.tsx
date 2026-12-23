@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-do
 import { Topbar } from './frontend/components/navigation/Topbar';
 import { NavigationRail } from './frontend/components/navigation/NavigationRail';
 import { InterfaceSettings } from './frontend/components/navigation/InterfaceSettings';
+import { TVNavigation } from './frontend/components/navigation/TVNavigation';
 import { useWatchPreferences } from './frontend/services/watchPreferences';
 import { Footer } from './frontend/components/navigation/Footer';
 import { AnimeHomePage } from './frontend/pages/AnimeHomePage';
@@ -62,6 +63,7 @@ function App() {
     <BrowserRouter>
       <div className={`app-layout min-h-screen bg-[var(--background)] text-white${navigationExpanded ? ' navigation-expanded' : ''}${preferences.ambient ? '' : ' ambient-disabled'}`}>
         <ScrollReset />
+        <TVNavigation />
         <NavigationRail expanded={navigationExpanded} onToggle={() => setNavigationExpanded(value => !value)} onSettings={() => setSettingsOpen(true)} />
         <Topbar />
         {settingsOpen && <InterfaceSettings onClose={() => setSettingsOpen(false)} navigationExpanded={navigationExpanded} onToggleNavigation={() => setNavigationExpanded(value => !value)} />}

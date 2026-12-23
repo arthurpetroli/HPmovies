@@ -4,10 +4,25 @@ import type { TorrentRelease } from '../../../shared/providers';
 import { episodeTorrents } from '../../services/streaming';
 
 const FIRST_RESULTS = 8;
-const languageNames = new Intl.DisplayNames(['pt-BR'], { type: 'language' });
+// WebViews anteriores ao Chrome 81 não têm DisplayNames; sem a guarda a página inteira falharia.
+const languageNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['pt-BR'], { type: 'language' }) : undefined;
 function languageLabel(code: string | undefined): string {
   if (!code || !/^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(code)) return '';
-  return languageNames.of(code) ?? '';
+  return languageNames ? languageNames.of(code) ?? '' : code.toUpperCase();
+}
+
+/** Pelo endereço da rede (HTTP, sem contexto seguro) o navegador não expõe `navigator.clipboard`. */
+function copyText(text: string): Promise<void> {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.readOnly = true;
+  field.style.cssText = 'position:fixed;opacity:0';
+  document.body.appendChild(field);
+  field.select();
+  const copied = document.execCommand('copy');
+  field.remove();
+  return copied ? Promise.resolve() : Promise.reject(new Error('CLIPBOARD_UNAVAILABLE'));
 }
 
 /** Magnet links only: the download happens in the viewer's own torrent program, on demand. */
@@ -23,7 +38,7 @@ export function EpisodeTorrents({ animeId, episode, titles }: { animeId: string;
     );
   };
   const copy = (magnet: string) => {
-    void navigator.clipboard?.writeText(magnet).then(() => setCopied(magnet), () => setCopied(''));
+    void copyText(magnet).then(() => setCopied(magnet), () => setCopied(''));
   };
   const items = result.items ?? [];
 

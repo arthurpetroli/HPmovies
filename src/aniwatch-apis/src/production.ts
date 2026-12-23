@@ -14,6 +14,7 @@ interface ProductionApi {
 interface ProductionOptions {
   frontendRoot: string;
   api?: ProductionApi;
+  apkPath?: string;
 }
 
 const mimeTypes: Record<string, string> = {
@@ -82,8 +83,21 @@ async function publicFile(root: string, path: string) {
   } finally { await handle.close(); }
 }
 
+/** Diz no terminal quando o app abre o site, e com qual versão de WebView (útil se a TV falhar). */
+function appClientReporter(log: (line: string) => void = line => console.info(line)) {
+  const reported = new Set<string>();
+  return (userAgent: string | undefined) => {
+    if (!userAgent || !/\bHPmoviesAndroid\/1\b/.test(userAgent)) return;
+    const device = /\bHPmoviesTV\/1\b/.test(userAgent) ? 'TV' : 'celular';
+    const chrome = /\bChrome\/(\d{1,4})\b/.exec(userAgent)?.[1];
+    const line = `[rede] App aberto no aparelho (${device}), WebView ${chrome ? `Chrome ${chrome}` : 'sem versão informada'}.`;
+    if (!reported.has(line) && reported.size < 16) { reported.add(line); log(line); }
+  };
+}
+
 /** Only the compiled web directory is public; API requests retain their Node socket bindings. */
-export function createProductionApp({ frontendRoot, api = apiApp }: ProductionOptions) {
+export function createProductionApp({ frontendRoot, api = apiApp, apkPath = resolve(frontendRoot, '..', 'apk', 'HPmovies.apk') }: ProductionOptions) {
+  const reportAppClient = appClientReporter();
   const app = new Hono<{ Bindings: HttpBindings }>();
   const staticHeaders = secureHeaders();
   let root: Promise<string> | undefined;
@@ -93,6 +107,25 @@ export function createProductionApp({ frontendRoot, api = apiApp }: ProductionOp
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
       c.header('Allow', 'GET, HEAD');
       return c.json({ error: 'METHOD_NOT_ALLOWED', message: 'Use GET ou HEAD para abrir o site.' }, 405);
+    }
+    // Offer exactly the generated APK, without publishing the parent dist directory.
+    if (c.req.path === '/download/HPmovies.apk') {
+      let handle;
+      try {
+        if (await realpath(apkPath) !== resolve(apkPath)) return c.notFound();
+        handle = await open(apkPath, 'r');
+        const info = await handle.stat();
+        if (!info.isFile()) return c.notFound();
+        return new Response(c.req.method === 'HEAD' ? null : await handle.readFile(), {
+          headers: {
+            'Content-Type': 'application/vnd.android.package-archive',
+            'Content-Disposition': 'attachment; filename="HPmovies.apk"',
+            'Content-Length': String(info.size),
+            'Cache-Control': 'no-store',
+          },
+        });
+      } catch { return c.notFound(); }
+      finally { await handle?.close(); }
     }
     const path = publicPath(c.req.path);
     if (path === undefined) return c.notFound();
@@ -107,6 +140,7 @@ export function createProductionApp({ frontendRoot, api = apiApp }: ProductionOp
       index = true;
     }
     if (!file) return c.notFound();
+    if (index) reportAppClient(c.req.header('User-Agent'));
     return new Response(c.req.method === 'HEAD' ? null : file.bytes, {
       headers: {
         'Content-Type': file.contentType,

@@ -25,6 +25,8 @@ import { AniListNovelProvider } from './providers/novels.js';
 import { NovelRegistry, validateNovelProvider, validateReadingNovelId, validateReadingNovelQuery } from './providers/novel-registry.js';
 import { WuxiaWorldSiteProvider } from './providers/wuxiaworldsite-novels.js';
 import { streamMediaGateway } from './providers/stream-media.js';
+import { LocalRelay } from './providers/local-relay.js';
+import { configuredStremioOptions } from './config/stremio.js';
 import { AutomaticSubtitleJobs } from './providers/automatic-subtitle-jobs.js';
 import { SynopsisTranslator } from './providers/synopsis-translation.js';
 import { IntroSkipProvider } from './providers/intro-skips.js';
@@ -58,6 +60,7 @@ interface AppOptions {
   adultCatalog?: AdultCatalogProvider;
   hentaiApi?: HentaiApiProvider;
   adultSites?: AdultSitesProvider;
+  localRelay?: LocalRelay;
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -65,6 +68,7 @@ export function createApp(options: AppOptions = {}) {
   const catalog = options.catalog ?? new AniListCatalogProvider();
   const cinema = options.cinema ?? new CinemetaProvider();
   const registry = options.registry ?? new StreamingRegistry();
+  const localRelay = options.localRelay ?? new LocalRelay(configuredStremioOptions());
   const streaming = options.streaming ?? registry;
   const legacyEnabled = options.legacyEnabled ?? process.env.ENABLE_LEGACY_HIANIME === 'true';
   const mangaRegistry = options.manga ? undefined : new MangaRegistry();
@@ -107,6 +111,11 @@ export function createApp(options: AppOptions = {}) {
     status: 'OK', catalogProvider: 'anilist', streamingProvider: 'registry', mangaProvider: 'mangadex', mangaProviders: ['mangadex', 'mangalivre'],
     novelProviders: ['anilist', 'novelmania', 'wuxiaworldsite'], legacyEnabled, timestamp: new Date().toISOString(),
   }));
+  // Só a identidade pública: o app de celular/TV confirma que o endereço é um HPmovies.
+  app.get('/api/app-info', c => {
+    c.header('Cache-Control', 'no-store');
+    return c.json({ app: 'hpmovies', protocol: 1 });
+  });
   app.get('/api/providers', async (c) => {
     const probe = async (id: string, name: string, task: () => Promise<unknown>, capabilities: string[]): Promise<ProviderDiagnostic> => {
       try {
@@ -171,7 +180,7 @@ export function createApp(options: AppOptions = {}) {
     const params = new URL(c.req.url).searchParams;
     if (!/^[1-9]\d{0,3}$/.test(episode) || [...params.keys()].some(key => key !== 'refresh')) throw new ApiError(400, 'INVALID_EPISODE', 'Episódio inválido.');
     const playback = await adultContent.playback(id, Number(episode), refreshPlayback(params));
-    return c.json({ data: await automaticSubtitles.offer(playback) });
+    return c.json({ data: localRelay.playback(await automaticSubtitles.offer(playback)) });
   });
   app.get('/api/adult/sources', async c => c.json({ data: { diagnostics: await adultContent.diagnostics() } }));
   app.get('/api/streaming/anime/:id/episodes', async (c) => {
@@ -202,7 +211,7 @@ export function createApp(options: AppOptions = {}) {
     // Follow-up for `pendingSources`: the same lookups, waiting for every source.
     const playback = complete && streaming instanceof StreamingRegistry ? await streaming.playback(id, titles, refresh, true)
       : refresh ? await streaming.playback(id, titles, true) : await streaming.playback(id, titles);
-    return c.json({ data: await automaticSubtitles.offer(playback) });
+    return c.json({ data: localRelay.playback(await automaticSubtitles.offer(playback)) });
   });
   for (const segment of ['intro', 'ending'] as const) app.get(`/api/streaming/episodes/:id/${segment}`, async c => {
     const params = new URL(c.req.url).searchParams;
@@ -212,6 +221,14 @@ export function createApp(options: AppOptions = {}) {
       || params.getAll('duration').length !== 1 || [...params.keys()].some(key => key !== 'duration')
       || !Number.isFinite(duration) || duration < 1 || duration > 86_400) throw new ApiError(400, segment === 'intro' ? 'INVALID_INTRO_QUERY' : 'INVALID_ENDING_QUERY', 'Informe um episódio e uma duração de vídeo válidos.');
     return c.json({ data: await introSkips[segment](id, duration) ?? null });
+  });
+  // Vídeo do addon Stremio local: o aparelho pede à API, que busca em 127.0.0.1 neste PC.
+  app.get('/api/streaming/media/local/:addon/*', c => {
+    if (new URL(c.req.url).search) throw new ApiError(400, 'INVALID_MEDIA_QUERY', 'A mídia aceita somente o identificador emitido pela fonte.');
+    const addon = c.req.param('addon');
+    return localRelay.media(addon, c.req.path.slice(`/api/streaming/media/local/${addon}/`.length), {
+      method: c.req.raw.method === 'HEAD' ? 'HEAD' : 'GET', range: c.req.header('range'), signal: c.req.raw.signal,
+    });
   });
   app.get('/api/streaming/media/:token', async c => {
     if (new URL(c.req.url).search) throw new ApiError(400, 'INVALID_MEDIA_QUERY', 'A mídia aceita somente o identificador emitido pela fonte.');
@@ -266,7 +283,7 @@ export function createApp(options: AppOptions = {}) {
     const titles = titleHints(params);
     const playback = refreshPlayback(params) ? await registry.resolve(id, Number(episode), source, titles, true)
       : await registry.resolve(id, Number(episode), source, titles);
-    return c.json({ data: await automaticSubtitles.offer(playback) });
+    return c.json({ data: localRelay.playback(await automaticSubtitles.offer(playback)) });
   });
   app.get('/api/content/anime/:id/episodes/:episode/torrents', async c => {
     c.header('Cache-Control', 'no-store');
@@ -282,18 +299,18 @@ export function createApp(options: AppOptions = {}) {
     }
     return params.get('provider') || undefined;
   };
-  app.get('/api/content/stremio/movie/:imdb', async c => c.json({ data: await registry.stremio.playback({
+  app.get('/api/content/stremio/movie/:imdb', async c => c.json({ data: localRelay.playback(await registry.stremio.playback({
     type: 'movie', imdbId: c.req.param('imdb'), provider: stremioProvider(new URL(c.req.url).searchParams),
-  }) }));
+  })) }));
   app.get('/api/content/stremio/:imdb/:season/:episode', async c => {
     const season = c.req.param('season'), episode = c.req.param('episode');
     if (!/^(?:0|[1-9]\d{0,3})$/.test(season) || !/^[1-9]\d{0,5}$/.test(episode)) {
       throw new ApiError(400, 'INVALID_STREMIO_EPISODE', 'Informe temporada e episódio inteiros válidos.');
     }
-    return c.json({ data: await registry.stremio.playback({
+    return c.json({ data: localRelay.playback(await registry.stremio.playback({
       imdbId: c.req.param('imdb'), season: Number(season), episode: Number(episode),
       provider: stremioProvider(new URL(c.req.url).searchParams),
-    }) });
+    })) });
   });
   app.get('/api/content/image/:token', async c => {
     const image = await content.image(c.req.param('token'));

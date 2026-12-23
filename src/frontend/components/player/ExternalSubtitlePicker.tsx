@@ -4,6 +4,7 @@ import { ArrowLeft, Check, ChevronRight, Languages, Loader2, RefreshCw, X } from
 import type { ExternalSubtitleLanguage, ExternalSubtitleOption } from '../../../shared/externalSubtitles';
 import { searchExternalSubtitles } from '../../services/externalSubtitles';
 import { useCatalogRequest } from '../../hooks/useCatalogRequest';
+import { isTVMode } from '../../services/tvNavigation';
 import './externalSubtitlePicker.css';
 
 const COMMON_LANGUAGES: ExternalSubtitleLanguage[] = [
@@ -49,7 +50,10 @@ export function ExternalSubtitlePicker({ episodeId, selectedId, onSelect, onClos
     onCancel={event => { event.preventDefault(); onClose(); }}
     onClick={event => { if (event.target === event.currentTarget) onClose(); }}
     onKeyDown={event => {
-      event.stopPropagation();
+      // O "Voltar" do app chega como um Escape sintético, que não dispara onCancel.
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
+      // No modo TV as setas precisam chegar à navegação por controle; o player ignora eventos daqui.
+      if (!isTVMode()) event.stopPropagation();
       if (event.key !== 'Tab') return;
       const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),select:not(:disabled),input:not(:disabled),a[href],[tabindex="0"]')]
         .filter(control => control.getClientRects().length > 0);

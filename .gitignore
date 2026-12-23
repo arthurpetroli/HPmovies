@@ -35,3 +35,10 @@ test-results/
 # Local Python skill caches
 __pycache__/
 *.py[cod]
+
+# Android builds, SDK configuration and private signing material
+android/.gradle/
+android/**/build/
+android/local.properties
+*.keystore
+*.jks

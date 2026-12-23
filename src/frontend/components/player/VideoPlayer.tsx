@@ -6,6 +6,7 @@ import type { StreamSource, StreamSubtitle } from '../../../shared/providers';
 import { loadConvertedSubtitle, readCaptionPreferences, saveCaptionPreferences } from './subtitles';
 import { hasValidIntro, orderedSubtitles, portugueseCaptionRank, preferredSubtitleId } from './playbackUtils';
 import './playerCaptions.css';
+import { hasVisibleFocus, isAndroidApp, isTVMode } from '../../services/tvNavigation';
 import './player.css';
 import type { IntroTiming } from '../../services/intro';
 import { ExternalSubtitlePicker } from './ExternalSubtitlePicker';
@@ -23,6 +24,7 @@ interface VideoPlayerProps {
   ending?: IntroTiming;
   endingResolver?: (duration: number, signal: AbortSignal) => Promise<IntroTiming | undefined>;
   onNextEpisode?: () => void;
+  onPreviousEpisode?: () => void;
   onPrepareNextEpisode?: () => void;
   initialTime?: number;
   onProgress?: (currentTime: number, duration: number) => void;
@@ -73,10 +75,12 @@ function useEpisodeTiming(native: IntroTiming | undefined, resolver: VideoPlayer
   return hasValidIntro(native, duration) ? native : resolved.key === key ? resolved.value : undefined;
 }
 
-export function VideoPlayer({ ref, source, poster, subtitles = EMPTY_SUBTITLES, episodeId, initialSubtitleId, onExternalSubtitleSelect, intro, introResolver, ending, endingResolver, onNextEpisode, onPrepareNextEpisode, initialTime = 0, onProgress, onSourceError, onRetrySources, onSourcePlaying, onEnded, onSubtitleChange, autoPlay = false, autoSkipIntro = false, suspended = false, fullscreenContainerRef, className = '' }: VideoPlayerProps) {
+export function VideoPlayer({ ref, source, poster, subtitles = EMPTY_SUBTITLES, episodeId, initialSubtitleId, onExternalSubtitleSelect, intro, introResolver, ending, endingResolver, onNextEpisode, onPreviousEpisode, onPrepareNextEpisode, initialTime = 0, onProgress, onSourceError, onRetrySources, onSourcePlaying, onEnded, onSubtitleChange, autoPlay = false, autoSkipIntro = false, suspended = false, fullscreenContainerRef, className = '' }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const captionTrackRef = useRef<HTMLTrackElement>(null);
   const captionTextRef = useRef<HTMLSpanElement>(null);
+  const playButtonRef = useRef<HTMLButtonElement>(null);
+  const tapOnlyRevealsRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const progressCallbackRef = useRef(onProgress);
@@ -216,6 +220,8 @@ export function VideoPlayer({ ref, source, poster, subtitles = EMPTY_SUBTITLES, 
     let destroyed = false;
     let networkRecoveries = 0;
     let mediaRecoveries = 0;
+    let appendFailures = 0;
+    const recentEmpty: boolean[] = [];
     let resumed = false;
     let metadataReceived = false;
     let failed = false;
@@ -304,8 +310,28 @@ export function VideoPlayer({ ref, source, poster, subtitles = EMPTY_SUBTITLES, 
         playIfRequested();
       });
       hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => setActiveHeight(hls.levels[data.level]?.height));
+      // Há fontes em que o hls.js segue pedindo trechos, dezenas por segundo, sem nunca desistir. Isso
+      // estoura o limite de pedidos e derruba também a fonte seguinte, então o player desiste antes.
+      const abandon = () => {
+        hls.stopLoad();
+        fail('Este aparelho não conseguiu reproduzir esta fonte. Escolha outra fonte ou tente novamente.');
+      };
+      // Algumas CDNs devolvem poucos bytes no lugar do trecho, e nenhum trecho real cabe em menos de
+      // dois pacotes TS (376 bytes). Vale a maioria dos últimos, pois elas intercalam trechos bons.
+      hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
+        recentEmpty.push(data.frag.stats.loaded < 376);
+        if (recentEmpty.length > 12) recentEmpty.shift();
+        if (recentEmpty.filter(Boolean).length >= 8) abandon();
+      });
+      // Trechos que o navegador não decodifica: nenhum é aceito e o hls.js recria o MediaSource a cada um.
+      hls.on(Hls.Events.FRAG_BUFFERED, () => { appendFailures = 0; });
       hls.on(Hls.Events.ERROR, (_, data) => {
-        if (!data.fatal || destroyed || failed) return;
+        if (destroyed || failed) return;
+        if (data.details === Hls.ErrorDetails.BUFFER_APPEND_ERROR && ++appendFailures >= 8) {
+          abandon();
+          return;
+        }
+        if (!data.fatal) return;
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && hls.levels.length > 0 && networkRecoveries < 1) {
           networkRecoveries += 1;
           setBuffering(true);
@@ -422,7 +448,13 @@ export function VideoPlayer({ ref, source, poster, subtitles = EMPTY_SUBTITLES, 
 
   const hideControls = useCallback(() => {
     const focused = document.activeElement;
-    if (focused instanceof HTMLElement && focused.matches(':focus-visible') && focused.closest('button, input, select') && containerRef.current?.contains(focused)) return;
+    const player = containerRef.current;
+    if (focused instanceof HTMLElement && player?.contains(focused) && focused !== player) {
+      if (!isTVMode()) { if (hasVisibleFocus(focused) && focused.closest('button, input, select')) return; }
+      // Na TV os controles somem como nos apps de vídeo; o foco volta ao player para não se perder.
+      else if (focused.closest('[data-tv-focus-scope]')) return;
+      else player.focus({ preventScroll: true });
+    }
     setControlsVisible(false);
   }, []);
 
@@ -446,10 +478,31 @@ export function VideoPlayer({ ref, source, poster, subtitles = EMPTY_SUBTITLES, 
       void video.play().catch(() => { if (suspendedRef.current) return; playRequestedRef.current = false; setNotice('O navegador não iniciou o vídeo. Tente novamente pelo botão de reprodução.'); setControlsVisible(true); });
     } else { playRequestedRef.current = false; video.pause(); }
   }, []);
-  const seek = (seconds: number) => {
+  const seek = useCallback((seconds: number) => {
     const video = videoRef.current;
     if (video && Number.isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.currentTime + seconds, video.duration));
-  };
+  }, []);
+  // Teclas de mídia do controle remoto; o app Android as repassa como eventos de teclado.
+  // No navegador do PC o próprio navegador já as trata: ouvir aqui alternaria duas vezes.
+  useEffect(() => {
+    if (!isAndroidApp() && !isTVMode()) return;
+    const media = (event: KeyboardEvent) => {
+      const video = videoRef.current;
+      if (event.defaultPrevented || !video || suspendedRef.current) return;
+      if (event.key === 'MediaPlayPause') togglePlay();
+      else if (event.key === 'MediaPlay') { if (video.paused) togglePlay(); }
+      else if (event.key === 'MediaPause' || event.key === 'MediaStop') { if (!video.paused) togglePlay(); }
+      else if (event.key === 'MediaFastForward') seek(10);
+      else if (event.key === 'MediaRewind') seek(-10);
+      else if (event.key === 'MediaTrackNext' && onNextEpisode) onNextEpisode();
+      else if (event.key === 'MediaTrackPrevious' && onPreviousEpisode) onPreviousEpisode();
+      else return;
+      event.preventDefault();
+      revealControls();
+    };
+    window.addEventListener('keydown', media);
+    return () => window.removeEventListener('keydown', media);
+  }, [onNextEpisode, onPreviousEpisode, revealControls, seek, togglePlay]);
   const toggleMute = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -501,22 +554,44 @@ export function VideoPlayer({ ref, source, poster, subtitles = EMPTY_SUBTITLES, 
   }, [captionText, captionSize]);
 
   return (
-    <div ref={containerRef} role="region" aria-label="Player de vídeo" tabIndex={0} inert={suspended ? true : undefined}
+    <div ref={containerRef} role="region" aria-label="Player de vídeo" tabIndex={0} data-tv-autofocus inert={suspended ? true : undefined}
       className={`video-player relative aspect-video w-full overflow-hidden rounded-xl bg-black text-white shadow-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-400 ${!controlsVisible && playing ? 'cursor-none' : ''} ${className}`}
       onPointerMove={revealControls} onPointerDown={revealControls} onFocus={revealControls}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) revealControls(); }}
       onKeyDown={event => {
+        // Diálogos em portal (ex.: OpenSubtitles) borbulham pelo React, mas não são o player.
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        if (event.key === 'Escape' && settingsOpen) { event.preventDefault(); event.stopPropagation(); setSettingsOpen(false); return; }
+        if (event.key === 'Escape' && document.fullscreenElement) { event.preventDefault(); void document.exitFullscreen(); return; }
         if (error || suspendedRef.current) return;
+        const tvPlayer = isTVMode() && event.target === event.currentTarget;
+        if (tvPlayer && event.key === 'Enter') {
+          // Na TV, o primeiro OK abre a tela cheia; em tela cheia, OK pausa ou retoma.
+          event.preventDefault();
+          if (document.fullscreenElement) togglePlay();
+          else { void toggleFullscreen(); if (videoRef.current?.paused) togglePlay(); }
+          revealControls();
+          return;
+        }
+        // Com os controles escondidos, a primeira seta vertical só os mostra.
+        if (tvPlayer && !controlsVisible && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); revealControls(); return; }
         if ((event.target as HTMLElement).closest('button, input, select')) return;
+        // Fora da tela cheia, as setas da TV continuam movendo o foco pela página.
+        const arrowsSeek = !isTVMode() || tvPlayer && !!document.fullscreenElement;
         if (event.key === ' ' || event.key.toLowerCase() === 'k') { event.preventDefault(); togglePlay(); }
-        else if (event.key === 'ArrowLeft') { event.preventDefault(); seek(-10); }
-        else if (event.key === 'ArrowRight') { event.preventDefault(); seek(10); }
+        else if (event.key === 'ArrowLeft' && arrowsSeek) { event.preventDefault(); seek(-10); }
+        else if (event.key === 'ArrowRight' && arrowsSeek) { event.preventDefault(); seek(10); }
         else if (event.key.toLowerCase() === 'f') { event.preventDefault(); void toggleFullscreen(); }
         else if (event.key.toLowerCase() === 'm') toggleMute();
         revealControls();
       }}>
       <video ref={videoRef} poster={poster} playsInline crossOrigin="anonymous" preload="metadata"
-        className="h-full w-full object-contain" onClick={togglePlay} aria-label="Vídeo">
+        className="h-full w-full object-contain" aria-label="Vídeo"
+        onPointerDown={event => {
+          // No toque, o primeiro toque com os controles escondidos só os mostra. Guardado antes de eles aparecerem.
+          tapOnlyRevealsRef.current = event.pointerType !== 'mouse' && playing && !controlsVisible && !settingsOpen;
+        }}
+        onClick={() => { if (tapOnlyRevealsRef.current) tapOnlyRevealsRef.current = false; else togglePlay(); }}>
         {selectedSubtitle && captionTrackUrl && <track ref={captionTrackRef} key={captionLoadKey} id={selectedSubtitle.id} src={captionTrackUrl} srcLang={selectedSubtitle.language} label={selectedSubtitle.label} kind={selectedSubtitle.kind ?? 'subtitles'} />}
       </video>
 
@@ -567,7 +642,7 @@ export function VideoPlayer({ ref, source, poster, subtitles = EMPTY_SUBTITLES, 
       }}><SkipForward size={16} aria-hidden="true" />Pular abertura</button>}
       {canGoNext && showEpisodeAction && <button type="button" className={episodeActionClass} onClick={onNextEpisode}><SkipForward size={16} aria-hidden="true" />Próximo episódio</button>}
 
-      {settingsOpen && <div className="absolute bottom-16 right-3 z-30 max-h-[calc(100%-5rem)] w-[min(320px,calc(100%-1.5rem))] overflow-y-auto rounded-xl border border-white/15 bg-[#0d121a]/95 p-4 shadow-xl backdrop-blur-xl" aria-label="Configurações do vídeo">
+      {settingsOpen && <div data-tv-focus-scope className="absolute bottom-16 right-3 z-30 max-h-[calc(100%-5rem)] w-[min(320px,calc(100%-1.5rem))] overflow-y-auto rounded-xl border border-white/15 bg-[#0d121a]/95 p-4 shadow-xl backdrop-blur-xl" aria-label="Configurações do vídeo">
         <div className="mb-4 flex items-center justify-between"><span className="font-semibold">Configurações</span><button type="button" className={buttonClass} aria-label="Fechar configurações" onClick={() => setSettingsOpen(false)}><X size={18} /></button></div>
         <label className="mb-4 block space-y-2"><span className="text-xs font-medium text-white/60">Qualidade</span><select aria-label="Qualidade do vídeo" className={selectClass} value={quality} onChange={event => { const value = Number(event.target.value); setQuality(value); if (hlsRef.current) hlsRef.current.currentLevel = value; }}>
           <option value={-1}>{source.type === 'hls' ? 'Automática' : source.label ?? 'Original'}</option>
@@ -587,9 +662,15 @@ export function VideoPlayer({ ref, source, poster, subtitles = EMPTY_SUBTITLES, 
         onClose={() => setExternalPickerOpen(false)} onSelect={track => { onExternalSubtitleSelect(track); setExternalPickerOpen(false); }} />}
 
       <div className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black via-black/70 to-transparent px-3 pb-2 pt-10 transition-opacity sm:px-5 sm:pb-3 ${controlsVisible || !playing || settingsOpen ? 'opacity-100' : 'pointer-events-none opacity-0'}`} inert={error || (!controlsVisible && playing && !settingsOpen) ? true : undefined}>
-        <label className="block"><span className="sr-only">Posição do vídeo</span><input aria-label="Posição do vídeo" aria-valuetext={`${formatTime(time)} de ${formatTime(duration)}`} type="range" min={0} max={duration || 1} step={0.1} value={Math.min(time, duration || 1)} disabled={!duration} onChange={event => { if (videoRef.current) videoRef.current.currentTime = Number(event.target.value); }} className="player-range w-full" style={{ '--fill': `${Math.min(100, (Math.min(time, duration || 1) / (duration || 1)) * 100)}%` } as CSSProperties} /></label>
+        <label className="block"><span className="sr-only">Posição do vídeo</span><input aria-label="Posição do vídeo" aria-valuetext={`${formatTime(time)} de ${formatTime(duration)}`} type="range" min={0} max={duration || 1} step={0.1} value={Math.min(time, duration || 1)} disabled={!duration} onKeyDown={event => {
+          // Na TV: ◀/▶ pulam 10 s e ▼ vai direto ao play/pausa.
+          if (!isTVMode() || !['ArrowLeft', 'ArrowRight', 'ArrowDown'].includes(event.key)) return;
+          event.preventDefault();
+          if (event.key === 'ArrowDown') playButtonRef.current?.focus();
+          else seek(event.key === 'ArrowRight' ? 10 : -10);
+        }} onChange={event => { if (videoRef.current) videoRef.current.currentTime = Number(event.target.value); }} className="player-range w-full" style={{ '--fill': `${Math.min(100, (Math.min(time, duration || 1) / (duration || 1)) * 100)}%` } as CSSProperties} /></label>
         <div className="mt-1 flex items-center gap-1 sm:gap-2">
-          <button type="button" className={buttonClass} aria-label={playing ? 'Pausar' : 'Reproduzir'} title={playing ? 'Pausar (K)' : 'Reproduzir (K)'} onClick={togglePlay}>{playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}</button>
+          <button ref={playButtonRef} type="button" className={buttonClass} aria-label={playing ? 'Pausar' : 'Reproduzir'} title={playing ? 'Pausar (K)' : 'Reproduzir (K)'} onClick={togglePlay}>{playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}</button>
           <button type="button" className={`${buttonClass} hidden sm:flex`} aria-label="Voltar 10 segundos" title="Voltar 10 segundos" onClick={() => seek(-10)}><RotateCcw size={20} /><span className="sr-only">10 segundos</span></button>
           <button type="button" className={`${buttonClass} hidden sm:flex`} aria-label="Avançar 10 segundos" title="Avançar 10 segundos" onClick={() => seek(10)}><SkipForward size={20} /></button>
           <button type="button" className={buttonClass} aria-label={muted || volume === 0 ? 'Ativar som' : 'Silenciar'} title="Som (M)" onClick={toggleMute}>{muted || volume === 0 ? <VolumeX size={21} /> : <Volume2 size={21} />}</button>

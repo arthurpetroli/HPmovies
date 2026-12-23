@@ -22,7 +22,10 @@ export function InterfaceSettings({ onClose, navigationExpanded, onToggleNavigat
     return () => { active = false; };
   }, []);
   const serverDisabled = serverEnabled === false;
-  return <dialog ref={dialog} className="interface-settings" aria-labelledby="interface-settings-title" onClose={event => { if (!event.currentTarget.open) onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return <dialog ref={dialog} className="interface-settings" aria-labelledby="interface-settings-title" onKeyDown={event => {
+    // close() devolve o foco a quem abriu; preventDefault avisa o app que o "Voltar" foi usado.
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dialog.current?.close(); }
+  }} onClose={event => { if (!event.currentTarget.open) onClose(); }} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="interface-settings-content"><header><h2 id="interface-settings-title">Sua experiência</h2><button type="button" aria-label="Fechar configurações" onClick={onClose}><X size={22} aria-hidden="true" /></button></header>
       <p>Do seu jeito, neste navegador.</p>
       <fieldset><legend>Aparência</legend>

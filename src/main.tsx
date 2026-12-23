@@ -1,3 +1,4 @@
+import './browserCompatibility'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 // Fontes variáveis auto-hospedadas (licença OFL): funcionam offline e sem pedidos externos.

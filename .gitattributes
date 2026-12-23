@@ -1,0 +1,3 @@
+# O wrapper do Gradle é um script de shell: precisa de LF também após um clone no Windows.
+android/gradlew text eol=lf
+*.jar binary

@@ -99,7 +99,7 @@ export function AnimeHero({ anime, index = 0, total = 1, onSelect, items, badge 
         </div>
         {anime.genres.length > 0 && <div className="discover-hero__genres" aria-label="Gêneros">{anime.genres.slice(0, 3).map((genre) => <Link key={genre} to={`/explore?genre=${encodeURIComponent(genre)}`}>{genreLabel(genre)}</Link>)}</div>}
         <div className="discover-hero__actions">
-          <AnimeWatchLink anime={anime} episodeNumber={next} className="button-primary discover-hero__primary"><Play size={18} fill="currentColor" aria-hidden="true" />{watchLabel}</AnimeWatchLink>
+          <AnimeWatchLink anime={anime} episodeNumber={next} className="button-primary discover-hero__primary" data-tv-autofocus><Play size={18} fill="currentColor" aria-hidden="true" />{watchLabel}</AnimeWatchLink>
           <button
             className={`discover-hero__save${saved ? ' is-saved' : ''}`}
             onClick={() => libraryService.toggle(anime)}

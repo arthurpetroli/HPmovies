@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vector equivalent of public/hpmovies.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="64" android:viewportHeight="64">
+    <path android:fillColor="#0B1011" android:pathData="M0,0h64v64h-64z" />
+    <path android:fillColor="#6EE7B7" android:pathData="M22,16v32l27,-16zM15,16h4v32h-4z" />
+</vector>

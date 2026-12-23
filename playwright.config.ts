@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/e2e',
+  // Exige os scripts legados do build: roda em test:e2e:production.
+  testIgnore: 'legacy-webview.spec.ts',
   timeout: 45000,
   expect: { timeout: 10000 },
   fullyParallel: false,

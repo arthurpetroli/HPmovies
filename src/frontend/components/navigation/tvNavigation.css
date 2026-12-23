@@ -1,0 +1,111 @@
+/* Keep the existing HPmovies identity; the remote gets a persistent, visible focus. */
+html.tv-mode { scroll-behavior: auto; }
+.tv-mode a, .tv-mode button, .tv-mode input, .tv-mode select, .tv-mode textarea, .tv-mode [tabindex] {
+  scroll-margin: 72px 16px 16px 72px;
+}
+.tv-mode a:focus, .tv-mode button:focus, .tv-mode input:focus, .tv-mode select:focus, .tv-mode textarea:focus, .tv-mode [tabindex]:focus {
+  outline: 3px solid var(--accent, #58e0bc);
+  outline-offset: -3px;
+  box-shadow: 0 0 0 2px #081410;
+}
+.tv-mode .rail-link:focus { color: var(--text); background: #263c36; }
+.tv-mode .navigation-rail:not(.is-expanded) .rail-link:focus::after {
+  content: attr(aria-label);
+  position: fixed;
+  left: 72px;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #1e2228;
+  color: var(--text);
+  font-size: 16px;
+  white-space: nowrap;
+  box-shadow: 0 4px 18px #0005;
+}
+.tv-mode .video-player button { min-width: 44px; min-height: 44px; }
+.tv-mode .video-player input[type='range'] { min-height: 24px; }
+/* O volume é o do próprio controle da TV. */
+.tv-mode .video-player .player-range--volume { display: none; }
+.tv-mode .anime-card-preview-toggle { opacity: 1; }
+/* Sobre o botão verde o contorno verde some: nele o foco é branco. */
+.tv-mode .button-primary:focus, .tv-mode .anime-details-watch:focus { outline: 3px solid #fff; outline-offset: 3px; box-shadow: 0 0 0 8px rgb(88 224 188 / .45); }
+/* O atalho de teclado só acrescentaria uma parada no caminho do controle até a busca. */
+.tv-mode .skip-link { display: none; }
+/* Mesmo destaque da regra com `:has`, que só existe a partir do Chrome 105. */
+.tv-mode .anime-preview-card:focus-within .anime-card-art { box-shadow: inset 0 0 0 2px var(--accent), 0 14px 26px -18px rgb(0 0 0 / .95); }
+.tv-mode .interface-settings { height: 100vh; max-height: 100vh; }
+
+/* Fire OS 6 may ship a WebView older than CSS aspect-ratio and inset. */
+@supports not (aspect-ratio: 16 / 9) {
+  .tv-mode .video-player::before { content: ''; display: block; padding-top: 56.25%; }
+  .tv-mode .video-player > video { position: absolute; top: 0; left: 0; height: 100%; width: 100%; }
+  .tv-mode .anime-preview-card .anime-card-art { height: 0; padding-top: 150%; }
+  .tv-mode .anime-preview-card .card-poster-image, .tv-mode .anime-preview-card .poster-fallback { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+}
+/* O app na TV mostra ~960×540: o destaque precisa caber com o botão principal visível. */
+@media (max-height: 620px) {
+  .tv-mode .anime-hero.discover-hero { min-height: 100vh; padding-top: 84px; padding-bottom: 24px; }
+  .tv-mode .discover-hero__copy h1,
+  .tv-mode .discover-hero--compact-title .discover-hero__copy h1 { font-size: 40px; }
+  .tv-mode .discover-hero--long-title .discover-hero__copy h1 { font-size: 30px; }
+  .tv-mode .discover-hero__eyebrow { margin-bottom: 10px; }
+  .tv-mode .discover-hero__original { display: none; }
+  .tv-mode .discover-hero__metadata { margin-top: 12px; }
+  .tv-mode .discover-hero__description { margin-top: 10px; -webkit-line-clamp: 2; }
+  .tv-mode .discover-hero__genres { margin-top: 4px; }
+  .tv-mode .discover-hero__actions { margin-top: 4px; }
+  .tv-mode .discover-hero__navigation { bottom: 24px; }
+}
+
+@supports not (overflow: clip) {
+  .tv-mode .anime-hero.discover-hero, .tv-mode .schedule-page { overflow: hidden; }
+}
+@supports not (inset: 0) {
+  .tv-mode .search-header { top: 0; right: 0; left: 0; }
+  .tv-mode .anime-preview-card .anime-card-preview { top: 0; right: 0; bottom: 0; left: 0; }
+  .tv-mode .interface-settings { top: 0; right: 0; bottom: 0; left: auto; }
+}
+
+@supports not (justify-content: safe flex-end) {
+  .tv-mode .player-captions { justify-content: flex-end; }
+}
+
+@supports not (width: 1cqw) {
+  .tv-mode .watch-stage .video-player { --caption-small: 1.5rem; --caption-medium: 1.875rem; --caption-large: 2.25rem; }
+}
+
+@supports not (width: min(100%, 440px)) {
+  html.tv-mode { --content-gutter: 32px; }
+  .tv-mode .floating-search { width: 440px; max-width: calc(100% - var(--navigation-width) - 28px); }
+  .tv-mode .content-width { width: 100%; max-width: 1536px; }
+  .tv-mode .interface-settings { width: 400px; max-width: 100%; }
+  .tv-mode .app-layout .anime-hero.discover-hero { min-height: 640px; }
+  .tv-mode .discover-hero__copy h1 { font-size: 48px; }
+  .tv-mode .discover-hero--compact-title .discover-hero__copy h1 { font-size: 38px; }
+  .tv-mode .discover-hero--long-title .discover-hero__copy h1 { font-size: 32px; }
+  .tv-mode .section-heading h2 { font-size: 26px; }
+  .tv-mode .discover-hero__media--poster .discover-hero__artwork { width: 46%; max-width: 580px; }
+  .tv-mode .watch-page { width: 100%; max-width: 1800px; }
+  .tv-mode .watch-details h1 { font-size: 26px; }
+  .tv-mode .video-player [data-tv-focus-scope] { width: 320px; max-width: calc(100% - 1.5rem); }
+  .tv-mode .player-captions:not([data-controls-visible='true']) { bottom: 5%; }
+  @media (max-width: 760px) {
+    html.tv-mode { --content-gutter: 20px; }
+    .tv-mode .discover-hero__copy h1 { font-size: 34px; }
+  }
+}
+
+/* Activated by a measured flex-gap check; modern browsers keep their current spacing. */
+.tv-mode.no-flex-gap .anime-carousel > .anime-card + .anime-card { margin-left: 16px; }
+.tv-mode.no-flex-gap .discover-navigation > a + a { margin-left: 30px; }
+.tv-mode.no-flex-gap .discover-hero__genres > a + a { margin-left: 20px; }
+.tv-mode.no-flex-gap .discover-hero__actions > * + * { margin-left: 12px; }
+.tv-mode.no-flex-gap .discover-hero__rating > * + * { margin-left: 6px; }
+.tv-mode.no-flex-gap .discover-hero__metadata > span + span { margin-left: 14px; }
+.tv-mode.no-flex-gap .rail-link > span, .tv-mode.no-flex-gap .rail-expand > span { margin-left: 16px; }
+.tv-mode.no-flex-gap .anime-card-preview > * + * { margin-top: 9px; }
+.tv-mode.no-flex-gap .anime-card-rating > * + *, .tv-mode.no-flex-gap .anime-card-details > * + * { margin-left: 4px; }
+.tv-mode.no-flex-gap .video-player .mt-1 > button + button { margin-left: 8px; }
+.tv-mode.no-flex-gap .carousel-arrows > button + button { margin-left: 4px; }
+.tv-mode.no-flex-gap .row-actions > * + * { margin-left: 18px; }
+.tv-mode.no-flex-gap .interface-settings label > input { margin-left: 18px; }

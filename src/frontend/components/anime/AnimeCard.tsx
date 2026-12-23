@@ -5,6 +5,7 @@ import { libraryService, useLibrary } from '../../services/library';
 import { genreLabel } from '../filters/genreLabels';
 import { useSynopsis } from '../../services/synopsis';
 import { AnimeWatchLink } from './AnimeWatchLink';
+import { hasVisibleFocus, isTVMode } from '../../services/tvNavigation';
 import './AnimeCard.css';
 
 const formatLabels: Record<string, string> = {
@@ -49,10 +50,11 @@ export function AnimeCard({ anime, rank }: { anime: CatalogAnime; rank?: number 
         if (event.pointerType === 'mouse') setOpenMode((current) => current || 'hover');
       }}
       onPointerLeave={() => {
-        if (!cardRef.current?.querySelector(':focus-visible')) setOpenMode((current) => current === 'touch' ? current : null);
+        if (!cardRef.current || !hasVisibleFocus(cardRef.current)) setOpenMode((current) => current === 'touch' ? current : null);
       }}
       onFocusCapture={(event) => {
-        if (event.target.matches(':focus-visible')) setOpenMode((current) => current || 'focus');
+        // Na TV a prévia não abre sozinha: ela cobriria os vizinhos durante a navegação.
+        if (!isTVMode() && hasVisibleFocus(event.target)) setOpenMode((current) => current || 'focus');
       }}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpenMode((current) => current === 'touch' ? current : null);

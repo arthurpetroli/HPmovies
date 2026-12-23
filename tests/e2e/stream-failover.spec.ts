@@ -53,6 +53,64 @@ test('a failed child playlist changes source and preserves play intent, position
   expect(errors).toEqual([]);
 });
 
+test('a source that returns empty fragments is dropped instead of racing through the whole film', async ({ page }) => {
+  test.setTimeout(60000);
+  let fragments = 0;
+  await playback(page, [
+    { url: first, type: 'hls', label: 'Primeira fonte QA', subtitles: captions },
+    { url: demo, type: 'hls', label: 'Segunda fonte QA', subtitles: captions },
+  ]);
+  // Como na CDN real: um trecho bom e depois arquivos de 72 bytes, sem nenhum erro de rede. Só com
+  // vazios o próprio hls.js desistiria; depois de um trecho bom ele segue pedindo sem parar.
+  const demoList = 'https://test-streams.mux.dev/x36xhzz/url_2/193039199_mp4_h264_aac_ld_7.m3u8';
+  await page.route('**/qa-stream-first/**', async route => {
+    const url = route.request().url();
+    if (url.endsWith('/master.m3u8')) return route.fulfill({ contentType: 'application/vnd.apple.mpegurl', body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=246440,CODECS="mp4a.40.5,avc1.42000d",RESOLUTION=320x184\nchild.m3u8\n' });
+    if (url.endsWith('/child.m3u8')) {
+      const real = (await (await page.request.get(demoList)).text()).split('\n').map(line => line.trim());
+      const index = real.findIndex(line => line.startsWith('#EXTINF'));
+      const empty = Array.from({ length: 200 }, (_, number) => `#EXTINF:5,\nsegment-${number}.ts`).join('\n');
+      return route.fulfill({ contentType: 'application/vnd.apple.mpegurl', body: `#EXTM3U\n#EXT-X-TARGETDURATION:11\n${real[index]}\n${new URL(real[index + 1], demoList).href}\n${empty}\n#EXT-X-ENDLIST\n` });
+    }
+    fragments++;
+    return route.fulfill({ contentType: 'video/mp2t', body: 'RIFF'.padEnd(72, '\0') });
+  });
+  await page.goto('/watch/stream-failover');
+  await expect(page.getByRole('combobox', { name: 'Fonte de vídeo' })).toHaveValue(demo, { timeout: 12000 });
+  expect(fragments).toBeGreaterThanOrEqual(8);
+  expect(fragments).toBeLessThanOrEqual(20);
+});
+
+test('a source whose fragments the browser rejects is dropped before the preparation timeout', async ({ page }) => {
+  test.setTimeout(60000);
+  await playback(page, [
+    { url: first, type: 'hls', label: 'Primeira fonte QA', subtitles: captions },
+    { url: demo, type: 'hls', label: 'Segunda fonte QA', subtitles: captions },
+  ]);
+  await page.route('**/qa-stream-first/master.m3u8', route => route.fulfill({ contentType: 'application/vnd.apple.mpegurl', body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=246440,CODECS="mp4a.40.5,avc1.42000d",RESOLUTION=320x184\nhttps://test-streams.mux.dev/x36xhzz/url_2/193039199_mp4_h264_aac_ld_7.m3u8\n' }));
+  // Enquanto a primeira fonte está selecionada, tudo depois do segmento inicial chega corrompido ao
+  // navegador. É o mesmo caminho das fontes reais que só entregam trechos impossíveis de decodificar.
+  await page.addInitScript(() => {
+    const append = SourceBuffer.prototype.appendBuffer;
+    const started = new WeakSet<SourceBuffer>();
+    SourceBuffer.prototype.appendBuffer = function (data: BufferSource) {
+      const broken = [...document.querySelectorAll('select')].some(select => select.value.includes('qa-stream-first'));
+      if (broken && started.has(this)) {
+        (window as unknown as { qaRejected: number }).qaRejected = ((window as unknown as { qaRejected?: number }).qaRejected || 0) + 1;
+        return append.call(this, new Uint8Array([0, 0, 0, 4, 109, 111, 111, 102]));
+      }
+      started.add(this);
+      return append.call(this, data);
+    };
+  });
+  await page.goto('/watch/stream-failover');
+  await expect(page.getByRole('combobox', { name: 'Fonte de vídeo' })).toHaveValue(demo, { timeout: 12000 });
+  const rejected = await page.evaluate(() => (window as unknown as { qaRejected?: number }).qaRejected || 0);
+  expect(rejected).toBeGreaterThanOrEqual(8);
+  expect(rejected).toBeLessThanOrEqual(40);
+  await expect(page.getByRole('button', { name: 'Reproduzir vídeo', exact: true })).toBeVisible({ timeout: 25000 });
+});
+
 test('exhausted sources stop automatically and manual selection resets the recovery cycle without autoplay', async ({ page }) => {
   test.setTimeout(65000);
   const requests = new Map<string, number>();

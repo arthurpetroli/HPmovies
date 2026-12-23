@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { BookOpen, BookText, CalendarDays, ChevronLeft, ChevronRight, Compass, Film, Library, Menu, Radio, Settings2, VenetianMask, X } from 'lucide-react';
+import { BookOpen, BookText, CalendarDays, ChevronLeft, ChevronRight, Compass, Film, Library, Menu, Monitor, Radio, Settings2, VenetianMask, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { BrandMark } from '../ui/Brand';
 import { useAdultMode } from '../../services/adultMode';
+import { isAndroidApp } from '../../services/tvNavigation';
 import './navigationRail.css';
 
 interface Destination { to: string; label: string; short: string; icon: LucideIcon; bar?: boolean }
@@ -39,7 +40,8 @@ export function NavigationRail({ expanded, onToggle, onSettings }: { expanded: b
   useEffect(() => {
     if (!expanded) return;
     // Com um diálogo modal aberto (ex.: configurações), Escape fecha somente o diálogo.
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('dialog[open]')) onToggle(); };
+    // preventDefault avisa o app de celular/TV que o "Voltar" já foi usado aqui.
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) { event.preventDefault(); onToggle(); } };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
   }, [expanded, onToggle]);
@@ -61,6 +63,8 @@ export function NavigationRail({ expanded, onToggle, onSettings }: { expanded: b
       </nav>
       <div className="rail-bottom">
         <Link className="rail-link" to="/providers" aria-label="Fontes e disponibilidade" onClick={closeDrawer}><Radio size={22} aria-hidden="true" /><span className="rail-label">Fontes e disponibilidade</span></Link>
+        {/* O app Android trata este link especial para trocar o PC conectado. */}
+        {isAndroidApp() && <a className="rail-link" href="hpmovies://server" aria-label="Conexão com o PC"><Monitor size={22} aria-hidden="true" /><span className="rail-label">Conexão com o PC</span></a>}
         <button type="button" className="rail-link" aria-label="Configurações" onClick={onSettings}><Settings2 size={22} aria-hidden="true" /><span className="rail-label">Configurações</span></button>
       </div>
     </aside>

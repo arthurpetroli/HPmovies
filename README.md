@@ -26,6 +26,8 @@ npm start
 
 Abra **http://127.0.0.1:4000**, ou a porta definida em `BACKEND_PORT`. O comando serve somente `dist/web`, encaminha a API internamente e inicia o host privado de fontes e o tradutor opcional instalado. Não inicia Vite. `Ctrl+C` encerra os serviços desta execução; portas ocupadas causam erro explícito. Encerre o modo de desenvolvimento antes de usar as mesmas portas.
 
+Para usar no celular e na TV (app Android, rede de casa ou Tailscale), rode `npm run start:lan` e siga [ANDROID-TV.md](docs/ANDROID-TV.md).
+
 Deixe `VITE_API_BASE_URL` vazio para site e API na mesma origem; essa variável é definida durante o build. O backend compilado fica em `dist/backend` e não é servido como arquivo público. Fontes privadas e modelo do tradutor continuam provisionados separadamente. A produção ainda usa loopback por padrão; esta etapa não publica o site nem configura hospedagem. Instruções completas em [PRODUCTION.md](docs/PRODUCTION.md).
 
 **Disponibilidade externa verificada em 21/10/2026:** AniList recusou consultas GraphQL reais com HTTP 403 e mensagem de indisponibilidade temporária. O MangaDex recuperou o acesso após o HTTP 503 inicial: catálogo PT-BR, feeds de oito obras e imagens reais responderam HTTP 200. Falhas externas continuam visíveis, com opção de tentar novamente. Não existem dados de demonstração disfarçados de catálogo.

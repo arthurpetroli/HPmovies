@@ -29,7 +29,7 @@ function FilterDraft({ onClose, values, onApply, genresAll }: Omit<FilterDrawerP
     document.body.style.overflow = 'hidden';
     ref.current?.querySelector<HTMLButtonElement>('button')?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') ref.current?.querySelector<HTMLButtonElement>('[data-drawer-close]')?.click();
+      if (event.key === 'Escape') { event.preventDefault(); ref.current?.querySelector<HTMLButtonElement>('[data-drawer-close]')?.click(); }
       if (event.key === 'Tab') {
         const nodes = ref.current?.querySelectorAll<HTMLElement>('button, select');
         if (!nodes?.length) return;

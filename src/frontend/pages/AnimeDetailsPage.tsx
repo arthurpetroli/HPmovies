@@ -113,8 +113,8 @@ export function AnimeDetailsPage() {
         <aside className="anime-details-sidebar" aria-label="Capa e informações do anime">
           <div className="anime-details-cover"><AnimeArtwork key={anime.id} anime={anime} /></div>
           <div className={`anime-details-actions${firstEpisode ? '' : ' has-no-watch'}`}>
-            {firstEpisode && <AnimeWatchLink anime={anime} className="anime-details-watch"><Play size={18} fill="currentColor" aria-hidden="true" />Assistir agora</AnimeWatchLink>}
-            {!firstEpisode && anime.status !== 'NOT_YET_RELEASED' && <AnimeWatchLink anime={anime} className="anime-details-watch"><Play size={18} aria-hidden="true" />Consultar fontes e assistir</AnimeWatchLink>}
+            {firstEpisode && <AnimeWatchLink anime={anime} className="anime-details-watch" data-tv-autofocus><Play size={18} fill="currentColor" aria-hidden="true" />Assistir agora</AnimeWatchLink>}
+            {!firstEpisode && anime.status !== 'NOT_YET_RELEASED' && <AnimeWatchLink anime={anime} className="anime-details-watch" data-tv-autofocus><Play size={18} aria-hidden="true" />Consultar fontes e assistir</AnimeWatchLink>}
             <div className="anime-details-save-actions"><button type="button" onClick={() => libraryService.toggle(anime)} aria-pressed={!!entry}>{entry ? <Check size={17} aria-hidden="true" /> : <Bookmark size={17} aria-hidden="true" />}{entry ? 'Na minha lista' : 'Adicionar à lista'}</button><button type="button" className={entry?.favorite ? 'is-favorite' : ''} onClick={() => libraryService.toggleFavorite(anime)} aria-pressed={!!entry?.favorite} aria-label={entry?.favorite ? 'Remover dos favoritos' : 'Favoritar'} title={entry?.favorite ? 'Remover dos favoritos' : 'Favoritar'}><Heart size={18} fill={entry?.favorite ? 'currentColor' : 'none'} aria-hidden="true" /></button></div>
             <Link className="button-secondary col-span-full text-center" to={`/cinema?${otherSources}`}>Buscar em outras fontes</Link>
           </div>

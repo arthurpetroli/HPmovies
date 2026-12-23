@@ -7,7 +7,8 @@ const origin = 'http://127.0.0.1:4173';
 
 export default defineConfig({
   ...development,
-  testMatch: 'platform.spec.ts',
+  testMatch: ['platform.spec.ts', 'tv-navigation.spec.ts', 'legacy-webview.spec.ts'],
+  testIgnore: [],
   use: { ...development.use, baseURL: origin },
   webServer: {
     command: 'node scripts/start-production.cjs',

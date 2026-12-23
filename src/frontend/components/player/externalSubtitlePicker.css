@@ -1,6 +1,7 @@
 .external-subtitle-dialog {
   width: min(36rem, calc(100vw - 1.5rem));
   max-width: calc(100vw - 1.5rem);
+  max-height: min(44rem, calc(100vh - 2rem));
   max-height: min(44rem, calc(100dvh - 2rem));
   margin: auto;
   padding: 0;

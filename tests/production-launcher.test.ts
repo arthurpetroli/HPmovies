@@ -42,6 +42,17 @@ function setup(overrides: Record<string, unknown> = {}) {
 }
 
 describe('production lifecycle', () => {
+  it('owns optional LAN discovery and stops it alongside the HTTP server', async () => {
+    const discovery = { stop: vi.fn(async () => {}) };
+    const startDiscovery = vi.fn(async () => discovery);
+    const context = setup({ startDiscovery });
+    await context.runtime.ready;
+    expect(startDiscovery).toHaveBeenCalledExactlyOnceWith(context.server);
+    await context.runtime.stop();
+    expect(discovery.stop).toHaveBeenCalledOnce();
+    expect(context.server.stop).toHaveBeenCalledOnce();
+  });
+
   it('starts all owned services without Vite and closes them once on repeated signals', async () => {
     const context = setup();
     await expect(context.runtime.ready).resolves.toEqual({ origin: context.server.origin });

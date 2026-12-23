@@ -407,6 +407,7 @@ function WatchEpisode({ episodeId, context, hints, anime, cinema, entryMode, ent
             intro={source.url === session.playback.sources[0]?.url ? session.playback.intro : undefined}
             introResolver={resolveIntro} ending={source.url === session.playback.sources[0]?.url ? session.playback.ending : undefined}
             endingResolver={nextId ? resolveEnding : undefined} onNextEpisode={nextId ? goToNextEpisode : undefined}
+            onPreviousEpisode={previousId ? () => navigateEpisode(episodes.find(item => item.id === previousId) || { id: previousId, title: 'Episódio anterior' }) : undefined}
             onPrepareNextEpisode={nextId ? prepareNextEpisode : undefined}
             onEnded={autoNext && nextId ? goToNextEpisode : undefined} initialTime={session.resumeTime} onProgress={saveProgress}
             onSourceError={recoverSource} onRetrySources={refreshPlayback} onSourcePlaying={() => setRecoveryNotice(null)} onSubtitleChange={updateCaptionStatus} autoPlay={continuePlaying} />
